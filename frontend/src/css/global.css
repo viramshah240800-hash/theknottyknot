@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+:root {
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  color: #3d2d3c;
+  background: #fbf5f7;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  font-weight: 400;
+
+  --color-ink: #3d2d3c;
+  --color-muted: #756573;
+  --color-accent: #8d5268;
+  --color-accent-dark: #51394f;
+  --color-accent-pale: #f2dfe6;
+  --color-cream: #fbf5f7;
+  --color-paper: #fffdfd;
+  --color-sand: #eddde4;
+  --color-border: #e3ccd6;
+  --color-text-soft: #5e4f5c;
+  --color-text-subtle: #786473;
+  --color-surface-soft: #f5e9ef;
+  --color-mint: #d6a9b7;
+  --color-mint-dark: #8d5268;
+  --color-deep-teal: #4c354a;
+  --color-mint-pale: #f1dfe6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--color-cream);
+  color: var(--color-ink);
+}
+
+body,
+button,
+a {
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  color: inherit;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+::selection {
+  color: #fffdfd;
+  background: var(--color-accent-dark);
+}
+
+.field-inline-error {
+  display: block;
+  margin-top: 7px;
+  color: #954c62;
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+[aria-invalid="true"] {
+  border-color: #ab536a !important;
+  background: #fff2f5 !important;
+  box-shadow: 0 0 0 3px rgba(171, 83, 106, 0.1) !important;
+}

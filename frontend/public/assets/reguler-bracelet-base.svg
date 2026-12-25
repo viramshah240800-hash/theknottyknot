@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" fill="none">
+  <defs>
+    <linearGradient id="gold" x1="120" y1="110" x2="680" y2="700" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f8e6a9"/>
+      <stop offset=".3" stop-color="#bc8627"/>
+      <stop offset=".55" stop-color="#fff0b8"/>
+      <stop offset=".78" stop-color="#a97320"/>
+      <stop offset="1" stop-color="#e8c66c"/>
+    </linearGradient>
+    <filter id="shadow" x="30" y="58" width="740" height="700" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+  </defs>
+  <ellipse cx="400" cy="408" rx="304" ry="272" stroke="#7b5a24" stroke-opacity=".16" stroke-width="23" filter="url(#shadow)"/>
+  <ellipse cx="400" cy="400" rx="304" ry="272" stroke="url(#gold)" stroke-width="13"/>
+  <ellipse cx="400" cy="400" rx="296" ry="264" stroke="#fff1bc" stroke-opacity=".86" stroke-width="3"/>
+  <g stroke="url(#gold)" stroke-width="10">
+    <ellipse cx="400" cy="128" rx="37" ry="16"/>
+    <ellipse cx="552" cy="164" rx="37" ry="16" transform="rotate(30 552 164)"/>
+    <ellipse cx="663" cy="264" rx="37" ry="16" transform="rotate(60 663 264)"/>
+    <ellipse cx="704" cy="400" rx="37" ry="16" transform="rotate(90 704 400)"/>
+    <ellipse cx="663" cy="536" rx="37" ry="16" transform="rotate(120 663 536)"/>
+    <ellipse cx="552" cy="636" rx="37" ry="16" transform="rotate(150 552 636)"/>
+    <ellipse cx="400" cy="672" rx="37" ry="16"/>
+    <ellipse cx="248" cy="636" rx="37" ry="16" transform="rotate(30 248 636)"/>
+    <ellipse cx="137" cy="536" rx="37" ry="16" transform="rotate(60 137 536)"/>
+    <ellipse cx="96" cy="400" rx="37" ry="16" transform="rotate(90 96 400)"/>
+    <ellipse cx="137" cy="264" rx="37" ry="16" transform="rotate(120 137 264)"/>
+    <ellipse cx="248" cy="164" rx="37" ry="16" transform="rotate(150 248 164)"/>
+  </g>
+  <g stroke="#fff1bc" stroke-linecap="round" stroke-width="3">
+    <path d="M367 128h26M536 145l12 23M647 250l18 13M704 367v26M647 537l18-13M536 655l12-23M367 672h26M252 655l12-23M135 537l18-13M96 367v26M135 250l18 13M252 145l12 23"/>
+    <path d="M386 98c8-11 20-17 33-15 9 2 17 9 18 18 1 7-4 14-10 18l-11 8"/>
+  </g>
+  <circle cx="400" cy="128" r="7" fill="#fff1bc" stroke="#b37c24" stroke-width="4"/>
+</svg>
