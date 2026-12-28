@@ -1,0 +1,30 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# The site is the Vite + React app in frontend/. The Express API in backend/
+# is not built or deployed by this configuration.
+[build]
+  base = "frontend"
+  # Install here too: preview builds that skip Netlify's automatic install
+  # otherwise fail with "vite: not found". Vite is a dev dependency, so include
+  # those even if NODE_ENV is "production".
+  command = "npm ci --include=dev && npm run build"
+  publish = "dist" # relative to base, so frontend/dist
+
+# The API and uploaded images are not hosted here. Answer 404 so the app shows
+# its own error messages; the fallback below would return HTML with a 200,
+# which the app cannot parse. Once the backend is hosted, point these at it.
+[[redirects]]
+  from = "/api/*"
+  to = "/index.html"
+  status = 404
+
+[[redirects]]
+  from = "/uploads/*"
+  to = "/index.html"
+  status = 404
+
+# React Router handles page URLs in the browser.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
