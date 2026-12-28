@@ -1,47 +1,23 @@
 import mongoose from "mongoose";
+import BraceletStyle from "../models/BraceletStyle.js";
+import Charm from "../models/Charm.js";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import asyncHandler from "../utils/asyncHandler.js";
+import { builtInBraceletStyle } from "../utils/braceletBase.js";
+import { createBraceletOrderSnapshot } from "../utils/braceletOrderSnapshot.js";
 import { validateCheckoutInput } from "../utils/checkoutValidation.js";
+import { reserveOrderInventory } from "../utils/orderInventory.js";
+import { calculateOrderTotals } from "../utils/orderPricing.js";
 import {
   getRazorpayCredentials,
   isValidRazorpaySignature,
+  razorpayRequest,
 } from "../utils/razorpay.js";
 import formatOrderReference from "../utils/orderReference.js";
 
 function createHttpError(statusCode, message, code) {
   return Object.assign(new Error(message), { statusCode, code, expose: true });
-}
-
-async function razorpayRequest(path, credentials, options = {}) {
-  let response;
-  try {
-    response = await fetch(`https://api.razorpay.com/v1${path}`, {
-      ...options,
-      headers: {
-        Authorization: `Basic ${Buffer.from(
-          `${credentials.keyId}:${credentials.keySecret}`,
-        ).toString("base64")}`,
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  } catch (error) {
-    console.error("Could not connect to Razorpay.", error);
-    throw createHttpError(502, "Could not connect to the payment provider.");
-  }
-
-  let data;
-  try {
-    data = await response.json();
-  } catch (error) {
-    throw createHttpError(502, "The payment provider returned an invalid response.");
-  }
-  if (!response.ok) {
-    throw createHttpError(502, "The payment provider could not process this request.");
-  }
-
-  return data;
 }
 
 function getCredentialsOrError(response) {
@@ -57,13 +33,43 @@ function getCredentialsOrError(response) {
 }
 
 async function buildOrderData(items, shippingAddress) {
-  const productIds = [...new Set(items.map((item) => item.productId))];
-  const products = await Product.find({ _id: { $in: productIds } }).lean();
+  const productItems = items.filter((item) => item.kind !== "bracelet");
+  const braceletItems = items.filter((item) => item.kind === "bracelet");
+  const productIds = [...new Set(productItems.map((item) => item.productId))];
+  const styleIds = [
+    ...new Set(
+      braceletItems
+        .map((item) => item.bracelet.styleId)
+        .filter((styleId) => styleId !== builtInBraceletStyle._id),
+    ),
+  ];
+  const charmIds = [
+    ...new Set(
+      braceletItems.flatMap((item) => item.bracelet.charmIds),
+    ),
+  ];
+  const [products, styles, charms] = await Promise.all([
+    Product.find({ _id: { $in: productIds } }).lean(),
+    BraceletStyle.find({
+      _id: { $in: styleIds },
+      isActive: true,
+      name: /^reguler$/i,
+    }).lean(),
+    Charm.find({ _id: { $in: charmIds }, isActive: true })
+      .select("name image")
+      .lean(),
+  ]);
   const productMap = new Map(
     products.map((product) => [product._id.toString(), product]),
   );
+  const styleMap = new Map(
+    styles.map((style) => [style._id.toString(), style]),
+  );
+  const charmMap = new Map(
+    charms.map((charm) => [charm._id.toString(), charm]),
+  );
   const requestedQuantity = new Map();
-  for (const item of items) {
+  for (const item of productItems) {
     requestedQuantity.set(
       item.productId,
       (requestedQuantity.get(item.productId) || 0) + item.quantity,
@@ -90,6 +96,46 @@ async function buildOrderData(items, shippingAddress) {
   }
 
   for (const item of items) {
+    if (item.kind === "bracelet") {
+      const style =
+        item.bracelet.styleId === builtInBraceletStyle._id
+          ? builtInBraceletStyle
+          : styleMap.get(item.bracelet.styleId);
+      const selectedCharms = item.bracelet.charmIds.map((charmId) =>
+        charmMap.get(charmId),
+      );
+      if (!style || selectedCharms.some((charm) => !charm)) {
+        throw createHttpError(
+          409,
+          "A bracelet style or charm in your bag is no longer available.",
+        );
+      }
+
+      const snapshot = createBraceletOrderSnapshot(
+        style,
+        selectedCharms,
+        item.bracelet.charmIds,
+        item.bracelet.charmPositions,
+      );
+      const unitPricePaise = Math.round(snapshot.totalPrice * 100);
+      subtotalPaise += unitPricePaise * item.quantity;
+      if (!Number.isSafeInteger(subtotalPaise)) {
+        throw createHttpError(400, "The order total is invalid.");
+      }
+      orderItems.push({
+        kind: "bracelet",
+        name: `${style.name} custom bracelet`,
+        quantity: item.quantity,
+        unitPrice: unitPricePaise / 100,
+        bracelet: {
+          ...snapshot,
+          wristSize: item.bracelet.wristSize,
+          notes: item.bracelet.notes,
+        },
+      });
+      continue;
+    }
+
     const product = productMap.get(item.productId);
     if (
       (product.availableColors || []).length > 0 &&
@@ -123,6 +169,7 @@ async function buildOrderData(items, shippingAddress) {
       throw createHttpError(400, "The order total is invalid.");
     }
     orderItems.push({
+      kind: "product",
       product: product._id,
       name: product.name,
       quantity: item.quantity,
@@ -132,8 +179,7 @@ async function buildOrderData(items, shippingAddress) {
     });
   }
 
-  const shippingPaise = 0;
-  const totalPaise = subtotalPaise + shippingPaise;
+  const { shippingPaise, totalPaise } = calculateOrderTotals(subtotalPaise);
   if (!Number.isSafeInteger(totalPaise) || totalPaise <= 0) {
     throw createHttpError(400, "The order total is invalid.");
   }
@@ -143,7 +189,6 @@ async function buildOrderData(items, shippingAddress) {
     subtotalPaise,
     shippingPaise,
     totalPaise,
-    products,
   };
 }
 
@@ -162,18 +207,7 @@ export const createRazorpayOrder = asyncHandler(async (request, response) => {
     subtotalPaise,
     shippingPaise,
     totalPaise,
-    products,
   } = await buildOrderData(items, shippingAddress);
-
-  if (
-    products.some(
-      (product) => (product.orderMode || "payment") !== "payment",
-    )
-  ) {
-    return response.status(409).json({
-      message: "This checkout contains items that require an admin request.",
-    });
-  }
 
   const gatewayOrder = await razorpayRequest("/orders", credentials, {
     method: "POST",
@@ -219,53 +253,6 @@ export const createRazorpayOrder = asyncHandler(async (request, response) => {
   });
 });
 
-export const createProductRequest = asyncHandler(async (request, response) => {
-  const validation = validateCheckoutInput(request.body);
-  if (validation.error) {
-    return response.status(400).json({ message: validation.error });
-  }
-
-  const { items, shippingAddress } = validation.data;
-  const {
-    orderItems,
-    subtotalPaise,
-    shippingPaise,
-    totalPaise,
-    products,
-  } = await buildOrderData(items, shippingAddress);
-
-  if (
-    products.some(
-      (product) => (product.orderMode || "payment") !== "request",
-    )
-  ) {
-    return response.status(409).json({
-      message: "This checkout contains items that require payment.",
-    });
-  }
-
-  const order = await Order.create({
-    user: request.user._id,
-    items: orderItems,
-    shippingAddress,
-    subtotal: subtotalPaise / 100,
-    shippingCost: shippingPaise / 100,
-    total: totalPaise / 100,
-    currency: "INR",
-    orderType: "request",
-    paymentStatus: "not_required",
-  });
-
-  response.status(201).json({
-    orderId: order._id,
-    orderReference: formatOrderReference(order._id),
-    subtotal: order.subtotal,
-    shippingCost: order.shippingCost,
-    total: order.total,
-    orderType: "request",
-  });
-});
-
 export const createManualPaidProductOrder = asyncHandler(
   async (request, response) => {
     if (getRazorpayCredentials()) {
@@ -286,33 +273,32 @@ export const createManualPaidProductOrder = asyncHandler(
       subtotalPaise,
       shippingPaise,
       totalPaise,
-      products,
     } = await buildOrderData(items, shippingAddress);
 
-    if (
-      products.some(
-        (product) => (product.orderMode || "payment") !== "payment",
-      )
-    ) {
-      return response.status(409).json({
-        message: "This checkout contains items that require an admin request.",
+    const session = await mongoose.startSession();
+    let order;
+    try {
+      await session.withTransaction(async () => {
+        order = new Order({
+          user: request.user._id,
+          items: orderItems,
+          shippingAddress,
+          subtotal: subtotalPaise / 100,
+          shippingCost: shippingPaise / 100,
+          total: totalPaise / 100,
+          currency: "INR",
+          status: "confirmed",
+          paymentStatus: "paid",
+          paymentProvider: "manual",
+          paymentReceivedAt: new Date(),
+          orderType: "payment",
+        });
+        await reserveOrderInventory(order, session);
+        await order.save({ session });
       });
+    } finally {
+      await session.endSession();
     }
-
-    const order = await Order.create({
-      user: request.user._id,
-      items: orderItems,
-      shippingAddress,
-      subtotal: subtotalPaise / 100,
-      shippingCost: shippingPaise / 100,
-      total: totalPaise / 100,
-      currency: "INR",
-      status: "confirmed",
-      paymentStatus: "paid",
-      paymentProvider: "manual",
-      paymentReceivedAt: new Date(),
-      orderType: "payment",
-    });
 
     response.status(201).json({
       orderId: order._id,
@@ -352,6 +338,12 @@ export const verifyRazorpayPayment = asyncHandler(async (request, response) => {
   });
   if (!order) {
     return response.status(404).json({ message: "Order not found." });
+  }
+
+  if (order.status === "cancelled" || order.cancellationRequestedAt) {
+    return response.status(409).json({
+      message: "This order is being cancelled and cannot accept payment.",
+    });
   }
 
   if (
@@ -418,6 +410,7 @@ export const verifyRazorpayPayment = asyncHandler(async (request, response) => {
       const currentOrder = await Order.findOne({
         _id: order._id,
         paymentStatus: "pending",
+        status: { $ne: "cancelled" },
       }).session(session);
       if (!currentOrder) {
         throw createHttpError(
@@ -427,36 +420,9 @@ export const verifyRazorpayPayment = asyncHandler(async (request, response) => {
         );
       }
 
-      for (const item of currentOrder.items) {
-        const product = await Product.findById(item.product).session(session);
-        if (!product) {
-          throw createHttpError(
-            409,
-            "A product in this order is no longer available.",
-            "INVENTORY_UNAVAILABLE",
-          );
-        }
-        if (product.availability === "made_to_order") continue;
-        const result = await Product.updateOne(
-          {
-            _id: item.product,
-            availability: "available",
-            stock: { $gte: item.quantity },
-          },
-          { $inc: { stock: -item.quantity } },
-          { session },
-        );
-        if (result.modifiedCount !== 1) {
-          throw createHttpError(
-            409,
-            `There is no longer enough stock for ${item.name}.`,
-            "INVENTORY_UNAVAILABLE",
-          );
-        }
-      }
-
+      await reserveOrderInventory(currentOrder, session);
       currentOrder.paymentStatus = "paid";
-      currentOrder.status = "completed";
+      currentOrder.status = "confirmed";
       currentOrder.razorpayPaymentId = razorpayPaymentId;
       currentOrder.paymentCapturedAt = new Date();
       await currentOrder.save({ session });
@@ -531,5 +497,26 @@ export const getMyOrders = asyncHandler(async (request, response) => {
       ...order,
       orderReference: formatOrderReference(order._id),
     })),
+  });
+});
+
+export const getMyOrder = asyncHandler(async (request, response) => {
+  if (!mongoose.isValidObjectId(request.params.id)) {
+    return response.status(400).json({ message: "Invalid order ID." });
+  }
+
+  const order = await Order.findOne({
+    _id: request.params.id,
+    user: request.user._id,
+  }).lean();
+  if (!order) {
+    return response.status(404).json({ message: "Order not found." });
+  }
+
+  response.json({
+    order: {
+      ...order,
+      orderReference: formatOrderReference(order._id),
+    },
   });
 });

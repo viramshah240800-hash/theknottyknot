@@ -11,8 +11,7 @@ import {
   validateProductInput,
 } from "../utils/adminValidation.js";
 import {
-  validateBraceletOrderInput,
-  validateBraceletOrderStatusInput,
+  validateBraceletDesignInput,
   validateCharmInput,
 } from "../utils/braceletValidation.js";
 import { createBraceletOrderSnapshot } from "../utils/braceletOrderSnapshot.js";
@@ -73,97 +72,44 @@ test("charm validation accepts catalog details without an unused unit price", ()
   );
 });
 
-test("bracelet order validation normalizes IDs and enforces the charm limit", () => {
+test("bracelet design validation normalizes IDs and enforces checkout requirements", () => {
   const styleId = "650000000000000000000001";
   const charmId = "650000000000000000000002";
-  const order = validateBraceletOrderInput({
+  const design = validateBraceletDesignInput({
     styleId: styleId.toUpperCase(),
     charmIds: [charmId.toUpperCase(), charmId],
     charmPositions: [{ x: 25, y: 30 }, { x: 75, y: 70 }],
     wristSize: " 16 cm ",
     notes: "  Please use a pink thread. ",
-    shippingAddress: {
-      fullName: "  Mira Patel ",
-      phone: " 9876543210 ",
-      street: " 12 Flower Road ",
-      city: " Ahmedabad ",
-      state: " Gujarat ",
-      postalCode: " 380001 ",
-      country: " India ",
-    },
   });
-  assert.equal(order.error, undefined);
-  assert.equal(order.data.styleId, styleId);
-  assert.deepEqual(order.data.charmIds, [charmId, charmId]);
-  assert.deepEqual(order.data.charmPositions, [
+  assert.equal(design.error, undefined);
+  assert.equal(design.data.styleId, styleId);
+  assert.deepEqual(design.data.charmIds, [charmId, charmId]);
+  assert.deepEqual(design.data.charmPositions, [
     { x: 25, y: 30 },
     { x: 75, y: 70 },
   ]);
-  assert.equal(order.data.wristSize, "16 cm");
-  assert.equal(order.data.notes, "Please use a pink thread.");
-  assert.deepEqual(order.data.shippingAddress, {
-    fullName: "Mira Patel",
-    phone: "9876543210",
-    street: "12 Flower Road",
-    city: "Ahmedabad",
-    state: "Gujarat",
-    postalCode: "380001",
-    country: "India",
-  });
-  assert.match(
-    validateBraceletOrderInput({
-      styleId,
-      charmIds: [charmId],
-    }).error,
-    /shipping address/,
-  );
+  assert.equal(design.data.wristSize, "16 cm");
+  assert.equal(design.data.notes, "Please use a pink thread.");
 
   assert.match(
-    validateBraceletOrderInput({
+    validateBraceletDesignInput({
       styleId,
       charmIds: Array(9).fill(charmId),
     }).error,
     /between 1 and 8/,
   );
   assert.match(
-    validateBraceletOrderInput({ styleId, charmIds: [] }).error,
+    validateBraceletDesignInput({ styleId, charmIds: [] }).error,
     /between 1 and 8/,
   );
   assert.match(
-    validateBraceletOrderInput({
+    validateBraceletDesignInput({
       styleId,
       charmIds: [charmId],
       charmPositions: [{ x: 101, y: 50 }],
     }).error,
     /positions must be valid percentages/,
-  );
-  assert.match(
-    validateBraceletOrderInput({
-      styleId,
-      charmIds: [charmId],
-      charmPositions: [],
-    }).error,
-    /positions must be valid percentages/,
-  );
-});
-
-test("bracelet request status validation limits admin replies", () => {
-  const validStatus = validateBraceletOrderStatusInput({
-    status: "approved",
-    adminResponse: "  We will make this for you. ",
-  });
-  assert.equal(validStatus.error, undefined);
-  assert.equal(validStatus.data.adminResponse, "We will make this for you.");
-  assert.match(
-    validateBraceletOrderStatusInput({ status: "cancelled" }).error,
-    /valid bracelet order status/,
-  );
-  assert.match(
-    validateBraceletOrderStatusInput({
-      status: "rejected",
-      adminResponse: "x".repeat(1001),
-    }).error,
-    /1,000 characters/,
   );
 });
 
@@ -242,6 +188,13 @@ test("admin product validation accepts product details and rejects unsafe images
   assert.equal(result.error, undefined);
   assert.equal(result.data.discountPrice, 200);
 
+  const legacyRequestMode = validateProductInput({
+    ...validProduct,
+    orderMode: "request",
+  });
+  assert.equal(legacyRequestMode.error, undefined);
+  assert.equal(legacyRequestMode.data.orderMode, undefined);
+
   assert.match(
     validateProductInput({
       ...validProduct,
@@ -314,6 +267,54 @@ test("checkout validation accepts a normalized delivery address and rejects inva
   );
 });
 
+test("checkout validation accepts a bracelet design alongside product items", () => {
+  const result = validateCheckoutInput({
+    items: [
+      {
+        kind: "product",
+        productId: "650000000000000000000003",
+        quantity: 2,
+      },
+      {
+        kind: "bracelet",
+        quantity: 1,
+        bracelet: {
+          styleId: "000000000000000000000001",
+          charmIds: ["650000000000000000000002"],
+          charmPositions: [{ x: 40, y: 55 }],
+          wristSize: "16 cm",
+          notes: "Use a silver clasp.",
+        },
+      },
+    ],
+    shippingAddress: {
+      fullName: "Mira Patel",
+      phone: "9876543210",
+      street: "12 Flower Road",
+      city: "Ahmedabad",
+      state: "Gujarat",
+      postalCode: "380001",
+      country: "India",
+    },
+  });
+
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.data.items.map((item) => item.kind), [
+    "product",
+    "bracelet",
+  ]);
+  assert.equal(result.data.items[1].bracelet.wristSize, "16 cm");
+  assert.deepEqual(result.data.items[1].bracelet.charmPositions, [
+    { x: 40, y: 55 },
+  ]);
+  const defaultPositionDesign = validateBraceletDesignInput({
+    styleId: "000000000000000000000001",
+    charmIds: ["650000000000000000000002"],
+    charmPositions: [],
+  });
+  assert.deepEqual(defaultPositionDesign.data.charmPositions, []);
+});
+
 test("cart validation accepts product options and rejects duplicate or unsafe items", () => {
   const result = validateCartInput({
     items: [
@@ -345,6 +346,35 @@ test("cart validation accepts product options and rejects duplicate or unsafe it
       items: [{ productId: "not-an-id", quantity: 1 }],
     }).error,
     /invalid/,
+  );
+});
+
+test("cart validation preserves custom bracelet design data and combines duplicates", () => {
+  const bracelet = {
+    kind: "bracelet",
+    quantity: 1,
+    bracelet: {
+      styleId: "000000000000000000000001",
+      charmIds: ["650000000000000000000002"],
+      charmPositions: [{ x: 40, y: 55 }],
+      wristSize: "16 cm",
+      notes: "",
+    },
+  };
+  const result = validateCartInput({ items: [bracelet] });
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.data.items[0].kind, "bracelet");
+  assert.deepEqual(result.data.items[0].bracelet.charms, [
+    {
+      charm: "650000000000000000000002",
+      x: 40,
+      y: 55,
+    },
+  ]);
+  assert.match(
+    validateCartInput({ items: [bracelet, bracelet] }).error,
+    /Combine matching bracelets/,
   );
 });
 

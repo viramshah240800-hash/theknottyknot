@@ -25,6 +25,7 @@ import AdminOrdersPage from "./pages/AdminOrdersPage.jsx";
 import BraceletBuilderPage from "./pages/BraceletBuilderPage.jsx";
 import CartPage from "./pages/CartPage.jsx";
 import CheckoutPage from "./pages/CheckoutPage.jsx";
+import MyOrdersPage from "./pages/MyOrdersPage.jsx";
 import OrderSuccessPage from "./pages/OrderSuccessPage.jsx";
 import { getCategories, getProducts } from "./services/catalog.js";
 import LoginPage from "./pages/LoginPage.jsx";
@@ -116,21 +117,22 @@ function SiteHeader() {
                 <Link to="/" onClick={closeMenu}>
                   Home
                 </Link>
-                {user && (
-                  <Link to="/shop" onClick={closeMenu}>
-                    Shop
-                  </Link>
-                )}
-                {user && (
-                  <Link to="/bracelet-builder" onClick={closeMenu}>
-                    Design a bracelet
-                  </Link>
-                )}
+                <Link to="/shop" onClick={closeMenu}>
+                  Shop
+                </Link>
+                <Link to="/bracelet-builder" onClick={closeMenu}>
+                  Design a bracelet
+                </Link>
                 {!isAuthLoading &&
                   (user ? (
-                    <Link to="/account" onClick={closeMenu}>
-                      My account
-                    </Link>
+                    <>
+                      <Link to="/my-orders" onClick={closeMenu}>
+                        My orders
+                      </Link>
+                      <Link to="/account" onClick={closeMenu}>
+                        My account
+                      </Link>
+                    </>
                   ) : (
                     <>
                       <Link to="/login" onClick={closeMenu}>
@@ -166,14 +168,8 @@ function SiteHeader() {
                 {logoutError}
               </span>
             )}
-            {user && user.role !== "admin" && (
+            {!isAuthLoading && user?.role !== "admin" && (
               <>
-                <Link className="utility-link" to="/shop" aria-label="Search products">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="10.8" cy="10.8" r="6.3" />
-                    <path d="m15.4 15.4 4.1 4.1" />
-                  </svg>
-                </Link>
                 <Link
                   className="utility-link utility-bag"
                   to="/cart"
@@ -241,8 +237,8 @@ function SiteFooter() {
           <p className="footer-heading">Explore</p>
           <nav className="footer-links" aria-label="Footer navigation">
             <Link to="/">Home</Link>
-            {user && <Link to="/shop">Shop</Link>}
-            {user && <Link to="/bracelet-builder">Design a bracelet</Link>}
+            <Link to="/shop">Shop</Link>
+            <Link to="/bracelet-builder">Design a bracelet</Link>
             <a href="/#our-story">Our story</a>
           </nav>
         </div>
@@ -340,12 +336,10 @@ function HomeDrawnStitch() {
 }
 
 function HomePage() {
-  const { logoUrl, carouselImages } = useBranding();
+  const { logoUrl } = useBranding();
   const [products, setProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-  const [heroSlideIndex, setHeroSlideIndex] = useState(0);
-  const [isHeroCarouselPaused, setIsHeroCarouselPaused] = useState(false);
   const [contactForm, setContactForm] = useState({
     name: "",
     email: "",
@@ -354,10 +348,6 @@ function HomePage() {
   const [contactStatus, setContactStatus] = useState("");
   const [contactFieldErrors, setContactFieldErrors] = useState({});
   const fallbackStoryImage = "/uploads/products/0a650b1d-2862-4a98-a8fc-ff24fdc07b47.jpg";
-  const homepageHeroSlides = carouselImages.map((src, index) => ({
-    src,
-    alt: `Featured handmade crochet image ${index + 1}`,
-  }));
   const shopCategories = [
     {
       name: "Wearable crochet",
@@ -397,38 +387,6 @@ function HomePage() {
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    if (isHeroCarouselPaused) {
-      return undefined;
-    }
-
-    const interval = window.setInterval(() => {
-      setHeroSlideIndex(
-        (current) => (current + 1) % homepageHeroSlides.length,
-      );
-    }, 5000);
-
-    return () => window.clearInterval(interval);
-  }, [isHeroCarouselPaused, homepageHeroSlides.length]);
-
-  useEffect(() => {
-    setHeroSlideIndex(0);
-  }, [homepageHeroSlides.length]);
-
-  function showPreviousHeroSlide() {
-    setHeroSlideIndex(
-      (current) =>
-        (current - 1 + homepageHeroSlides.length) %
-        homepageHeroSlides.length,
-    );
-  }
-
-  function showNextHeroSlide() {
-    setHeroSlideIndex(
-      (current) => (current + 1) % homepageHeroSlides.length,
-    );
-  }
-
   function updateContactField(event) {
     const { name, value } = event.target;
     setContactForm((current) => ({ ...current, [name]: value }));
@@ -467,6 +425,29 @@ function HomePage() {
 
   return (
     <main className="home-page">
+      <div className="home-threadline" aria-hidden="true">
+        <svg viewBox="0 0 24 1000" preserveAspectRatio="none" focusable="false">
+          <path
+            className="home-threadline-base"
+            d="M12 0C2 95 22 155 12 250S2 405 12 500 22 655 12 750 2 905 12 1000"
+            pathLength="1"
+          />
+          <path
+            className="home-threadline-progress"
+            d="M12 0C2 95 22 155 12 250S2 405 12 500 22 655 12 750 2 905 12 1000"
+            pathLength="1"
+          />
+          {[0, 250, 500, 750, 1000].map((position) => (
+            <circle
+              className="home-threadline-knot"
+              cx="12"
+              cy={position}
+              key={position}
+              r="4"
+            />
+          ))}
+        </svg>
+      </div>
       <section className="reference-hero">
         <div className="reference-hero-inner">
           <div className="reference-hero-copy">
@@ -495,74 +476,17 @@ function HomePage() {
             </p>
           </div>
           <div className="reference-hero-visual">
-            <div
-              className="home-hero-carousel"
-              aria-label="Featured handmade crochet"
-              aria-roledescription="carousel"
-              onMouseEnter={() => setIsHeroCarouselPaused(true)}
-              onMouseLeave={() => setIsHeroCarouselPaused(false)}
-              onFocusCapture={() => setIsHeroCarouselPaused(true)}
-              onBlurCapture={() => setIsHeroCarouselPaused(false)}
-            >
-              <div
-                className="home-hero-carousel-track"
-                style={{
-                  transform: `translateX(calc(9% - ${heroSlideIndex * 82}% - ${heroSlideIndex * 16}px))`,
-                }}
-                aria-live="polite"
-              >
-                {homepageHeroSlides.map((slide, index) => (
-                  <figure
-                    className={`home-hero-carousel-slide${index === heroSlideIndex ? " is-active" : ""}`}
-                    key={slide.src}
-                    aria-hidden={index !== heroSlideIndex}
-                  >
-                    <img
-                      src={slide.src}
-                      alt={slide.alt}
-                      loading={index === 0 ? "eager" : "lazy"}
-                    />
-                    {index === heroSlideIndex && (
-                      <figcaption className="home-hero-carousel-caption">
-                        <span>Made slowly, with love</span>
-                        <strong>A little joy in every stitch</strong>
-                        <small>
-                          {String(index + 1).padStart(2, "0")} /{" "}
-                          {String(homepageHeroSlides.length).padStart(2, "0")}
-                        </small>
-                      </figcaption>
-                    )}
-                  </figure>
-                ))}
-              </div>
-              <button
-                className="home-hero-carousel-control is-previous"
-                type="button"
-                aria-label="Show previous featured image"
-                onClick={showPreviousHeroSlide}
-              >
-                <span aria-hidden="true">‹</span>
-              </button>
-              <button
-                className="home-hero-carousel-control is-next"
-                type="button"
-                aria-label="Show next featured image"
-                onClick={showNextHeroSlide}
-              >
-                <span aria-hidden="true">›</span>
-              </button>
-              <div className="home-hero-carousel-dots">
-                {homepageHeroSlides.map((slide, index) => (
-                  <button
-                    type="button"
-                    key={slide.src}
-                    aria-label={`Show featured image ${index + 1}`}
-                    aria-current={index === heroSlideIndex ? "true" : undefined}
-                    onClick={() => setHeroSlideIndex(index)}
-                  />
-                ))}
-              </div>
-            </div>
+            <figure className="home-maker-portrait">
+              <img
+                src="/assets/knotty-knot-maker.jpg"
+                alt="Portrait of the person behind The Knotty Knot"
+                fetchPriority="high"
+              />
+              <figcaption className="home-maker-portrait-caption">
+                <span>The maker behind the stitches</span>
+                <strong>Made with a lot of love</strong>
+              </figcaption>
+            </figure>
           </div>
         </div>
       </section>
@@ -851,16 +775,6 @@ function NotFoundPage() {
 }
 
 function EntryPage() {
-  const { isLoading } = useAuth();
-
-  if (isLoading) {
-    return (
-      <main className="auth-page" role="status">
-        Checking your sign-in…
-      </main>
-    );
-  }
-
   return <HomePage />;
 }
 
@@ -875,7 +789,9 @@ function AnimatedRoutes() {
       return undefined;
     }
 
-    const sections = Array.from(main.children);
+    const sections = Array.from(main.children).filter(
+      (section) => !section.classList.contains("home-threadline"),
+    );
     sections.forEach((section, index) => {
       section.classList.add("scroll-reveal");
       section.style.setProperty("--reveal-order", index);
@@ -914,30 +830,9 @@ function AnimatedRoutes() {
     >
       <Routes location={location}>
         <Route path="/" element={<EntryPage />} />
-        <Route
-          path="/shop"
-          element={
-            <RequireAuth>
-              <ShopPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/products/:id"
-          element={
-            <RequireAuth>
-              <ProductDetailPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/cart"
-          element={
-            <RequireAuth>
-              <CartPage />
-            </RequireAuth>
-          }
-        />
+        <Route path="/shop" element={<ShopPage />} />
+        <Route path="/products/:id" element={<ProductDetailPage />} />
+        <Route path="/cart" element={<CartPage />} />
         <Route
           path="/checkout"
           element={
@@ -954,14 +849,7 @@ function AnimatedRoutes() {
             </RequireAuth>
           }
         />
-        <Route
-          path="/bracelet-builder"
-          element={
-            <RequireAuth>
-              <BraceletBuilderPage />
-            </RequireAuth>
-          }
-        />
+        <Route path="/bracelet-builder" element={<BraceletBuilderPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route
@@ -969,6 +857,14 @@ function AnimatedRoutes() {
           element={
             <RequireAuth>
               <AccountPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/my-orders"
+          element={
+            <RequireAuth>
+              <MyOrdersPage />
             </RequireAuth>
           }
         />

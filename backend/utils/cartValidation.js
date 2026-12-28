@@ -1,3 +1,5 @@
+import { validateBraceletDesignInput } from "./braceletValidation.js";
+
 const objectIdPattern = /^[a-f\d]{24}$/i;
 
 export function validateCartInput(input) {
@@ -15,9 +17,47 @@ export function validateCartInput(input) {
   const items = [];
   const uniqueOptions = new Set();
   for (const item of input.items) {
+    if (item?.kind === "bracelet") {
+      if (
+        !Number.isSafeInteger(item.quantity) ||
+        item.quantity < 1 ||
+        item.quantity > 20
+      ) {
+        return { error: "A bracelet quantity in your bag is invalid." };
+      }
+
+      const design = validateBraceletDesignInput(item.bracelet);
+      if (design.error) {
+        return design;
+      }
+
+      const bracelet = design.data;
+      const key = JSON.stringify(bracelet);
+      if (uniqueOptions.has(key)) {
+        return { error: "Combine matching bracelets into one quantity." };
+      }
+      uniqueOptions.add(key);
+      items.push({
+        kind: "bracelet",
+        quantity: item.quantity,
+        bracelet: {
+          style: bracelet.styleId,
+          charms: bracelet.charmIds.map((charmId, index) => ({
+            charm: charmId,
+            x: bracelet.charmPositions[index]?.x,
+            y: bracelet.charmPositions[index]?.y,
+          })),
+          wristSize: bracelet.wristSize,
+          notes: bracelet.notes,
+        },
+      });
+      continue;
+    }
+
     if (
       !item ||
       typeof item !== "object" ||
+      (item.kind !== undefined && item.kind !== "product") ||
       !objectIdPattern.test(item.productId || "") ||
       !Number.isSafeInteger(item.quantity) ||
       item.quantity < 1 ||
@@ -39,7 +79,7 @@ export function validateCartInput(input) {
     }
 
     const productId = item.productId.toLowerCase();
-    const key = `${productId}:${selectedColor.toLowerCase()}:${selectedSize.toLowerCase()}`;
+    const key = `product:${productId}:${selectedColor.toLowerCase()}:${selectedSize.toLowerCase()}`;
     if (uniqueOptions.has(key)) {
       return { error: "Combine matching products into one quantity." };
     }

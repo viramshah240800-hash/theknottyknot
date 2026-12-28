@@ -1,12 +1,68 @@
 import mongoose from "mongoose";
 
+const braceletStyleSnapshotSchema = new mongoose.Schema(
+  {
+    id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "BraceletStyle",
+      required: true,
+    },
+    name: { type: String, required: true, trim: true },
+    image: { type: String, required: true, trim: true },
+    basePrice: { type: Number, required: true, min: 0 },
+  },
+  { _id: false },
+);
+
+const braceletCharmSnapshotSchema = new mongoose.Schema(
+  {
+    id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Charm",
+      required: true,
+    },
+    name: { type: String, required: true, trim: true },
+    image: { type: String, required: true, trim: true },
+    price: { type: Number, required: true, min: 0 },
+    position: { type: Number, required: true, min: 0 },
+    x: { type: Number, min: 0, max: 100, default: 50 },
+    y: { type: Number, min: 0, max: 100, default: 50 },
+  },
+  { _id: false },
+);
+
+const orderBraceletSchema = new mongoose.Schema(
+  {
+    braceletStyle: {
+      type: braceletStyleSnapshotSchema,
+      required: true,
+    },
+    charms: {
+      type: [braceletCharmSnapshotSchema],
+      validate: {
+        validator: (charms) => charms.length > 0 && charms.length <= 8,
+        message: "A bracelet must have between 1 and 8 charms.",
+      },
+    },
+    wristSize: { type: String, trim: true, maxlength: 100, default: "" },
+    notes: { type: String, trim: true, maxlength: 500, default: "" },
+  },
+  { _id: false },
+);
+
 const orderItemSchema = new mongoose.Schema(
   {
+    kind: {
+      type: String,
+      enum: ["product", "bracelet"],
+      default: "product",
+      required: true,
+    },
     product: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Product",
-      required: true,
     },
+    bracelet: { type: orderBraceletSchema },
     name: {
       type: String,
       required: true,
@@ -29,6 +85,9 @@ const orderItemSchema = new mongoose.Schema(
     selectedSize: {
       type: String,
       trim: true,
+    },
+    inventoryManaged: {
+      type: Boolean,
     },
   },
   { _id: false },
@@ -106,6 +165,14 @@ const orderSchema = new mongoose.Schema(
     paymentReceivedAt: { type: Date },
     paymentCapturedAt: { type: Date },
     paymentRefundedAt: { type: Date },
+    razorpayRefundId: { type: String, trim: true },
+    razorpayRefundStatus: {
+      type: String,
+      enum: ["pending", "processed"],
+    },
+    inventoryReserved: { type: Boolean, default: false },
+    cancellationRequestedAt: { type: Date },
+    cancelledAt: { type: Date },
   },
   { timestamps: true },
 );

@@ -5,16 +5,7 @@ import {
 } from "../services/notifications.js";
 
 function notificationTitle(notification) {
-  if (notification.type === "order_status") {
-    return `Order ${notification.status}`;
-  }
-  const { type } = notification;
-  if (type === "submitted") return "Bracelet request submitted";
-  if (type === "pending") return "Request under review";
-  if (type === "approved") return "Request accepted";
-  if (type === "rejected") return "Request rejected";
-  if (type === "reply") return "New message from the maker";
-  return "Request status updated";
+  return `Order ${notification.status}`;
 }
 
 function formatNotificationDate(value) {
@@ -154,7 +145,7 @@ export default function NotificationBell({ userId }) {
               <p>
                 {notifications.length
                   ? `${notifications.length} saved updates`
-                  : "Your request updates will appear here."}
+                  : "Your order updates will appear here."}
               </p>
             </div>
             <button

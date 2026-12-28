@@ -27,16 +27,3 @@ export async function deleteAdminCharm(charmId) {
   const { data } = await api.delete(`/admin/bracelet-builder/charms/${charmId}`);
   return data;
 }
-
-export async function getAdminBraceletOrders(signal) {
-  const { data } = await api.get("/admin/bracelet-builder/orders", { signal });
-  return data.orders;
-}
-
-export async function saveAdminBraceletOrder(orderId, details) {
-  const { data } = await api.put(
-    `/admin/bracelet-builder/orders/${orderId}`,
-    details,
-  );
-  return data.order;
-}

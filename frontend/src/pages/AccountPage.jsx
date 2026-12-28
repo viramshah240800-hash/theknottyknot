@@ -1,224 +1,177 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import BraceletDesignPreview from "../components/BraceletDesignPreview.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { getMyOrders } from "../services/shipping.js";
-import { getMyBraceletOrders } from "../services/bracelets.js";
-import formatCurrency from "../utils/formatCurrency.js";
-import formatOrderReference from "../utils/orderReference.js";
-
-function formatRequestDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "Date unavailable"
-    : date.toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      });
-}
-
-function notificationTitle(type) {
-  if (type === "submitted") return "Request submitted";
-  if (type === "approved") return "Request accepted";
-  if (type === "rejected") return "Request declined";
-  if (type === "reply") return "Message from the maker";
-  return "Request update";
-}
 
 export default function AccountPage() {
-  const { user } = useAuth();
-  const [braceletOrders, setBraceletOrders] = useState([]);
-  const [orders, setOrders] = useState([]);
-  const [isLoadingRequests, setIsLoadingRequests] = useState(true);
-  const [requestError, setRequestError] = useState("");
-  const [orderError, setOrderError] = useState("");
+  const { user, updateProfile } = useAuth();
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState(user.name);
+  const [profileMobile, setProfileMobile] = useState(user.mobile || "");
+  const [profileEmail, setProfileEmail] = useState(user.email);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [profileNotice, setProfileNotice] = useState("");
 
-  useEffect(() => {
-    const controller = new AbortController();
+  async function saveProfile(event) {
+    event.preventDefault();
+    setProfileError("");
+    setProfileNotice("");
+    setIsSavingProfile(true);
+    try {
+      const updatedUser = await updateProfile({
+        name: profileName,
+        mobile: profileMobile,
+        email: profileEmail,
+        ...(profileEmail.trim().toLowerCase() !== user.email
+          ? { currentPassword }
+          : {}),
+      });
+      setProfileName(updatedUser.name);
+      setProfileMobile(updatedUser.mobile);
+      setProfileEmail(updatedUser.email);
+      setCurrentPassword("");
+      setIsEditingProfile(false);
+      setProfileNotice("Your profile details have been updated.");
+    } catch (requestError) {
+      setProfileError(
+        requestError.response?.data?.message ||
+          "Your profile details could not be updated. Please try again.",
+      );
+    } finally {
+      setIsSavingProfile(false);
+    }
+  }
 
-    Promise.all([
-      getMyBraceletOrders(controller.signal).then(setBraceletOrders).catch((error) => {
-        if (!controller.signal.aborted) {
-          setRequestError(
-            error.response?.data?.message ||
-              "Your bracelet requests could not be loaded. Please try again.",
-          );
-        }
-      }),
-      getMyOrders(controller.signal).then(setOrders).catch((error) => {
-        if (!controller.signal.aborted) {
-          setOrderError(
-            error.response?.data?.message ||
-              "Your product orders could not be loaded. Please try again.",
-          );
-        }
-      }),
-    ]).finally(() => {
-      if (!controller.signal.aborted) setIsLoadingRequests(false);
-    });
-
-    return () => controller.abort();
-  }, []);
+  function cancelProfileEdit() {
+    setProfileName(user.name);
+    setProfileMobile(user.mobile || "");
+    setProfileEmail(user.email);
+    setCurrentPassword("");
+    setProfileError("");
+    setIsEditingProfile(false);
+  }
 
   return (
     <main className="auth-page">
       <section className="account-card">
         <p className="auth-kicker">Your Knotty Knot account</p>
         <h1>Hello, {user.name}</h1>
-        <dl className="account-details">
-          <div>
-            <dt>Email address</dt>
-            <dd>{user.email}</dd>
-          </div>
-          <div>
-            <dt>Mobile number</dt>
-            <dd>{user.mobile || "Not added yet"}</dd>
-          </div>
-        </dl>
-        <section className="account-product-orders" aria-labelledby="account-orders-title">
+        <section className="account-profile" aria-labelledby="account-profile-title">
           <div className="account-section-heading">
             <div>
-              <p className="auth-kicker">Your purchases</p>
-              <h2 id="account-orders-title">Product orders</h2>
+              <p className="auth-kicker">Your details</p>
+              <h2 id="account-profile-title">Profile</h2>
             </div>
-            <Link className="account-section-link" to="/shop">
-              Explore the shop
-            </Link>
+            {!isEditingProfile && (
+              <button
+                className="button button-outline"
+                type="button"
+                onClick={() => {
+                  setProfileName(user.name);
+                  setProfileMobile(user.mobile || "");
+                  setProfileEmail(user.email);
+                  setCurrentPassword("");
+                  setProfileError("");
+                  setIsEditingProfile(true);
+                }}
+              >
+                Edit profile
+              </button>
+            )}
           </div>
-          {orderError && <p className="auth-error" role="alert">{orderError}</p>}
-          {isLoadingRequests ? (
-            <p className="account-request-empty" role="status">Loading your orders…</p>
-          ) : orderError ? null : orders.length === 0 ? (
-            <p className="account-request-empty">Your product orders will appear here.</p>
+          {profileError && <p className="auth-error" role="alert">{profileError}</p>}
+          {profileNotice && <p className="admin-notice" role="status">{profileNotice}</p>}
+          {isEditingProfile ? (
+            <form className="account-profile-form" onSubmit={saveProfile}>
+              <label htmlFor="account-profile-name">Name</label>
+              <input
+                id="account-profile-name"
+                autoComplete="name"
+                minLength={2}
+                maxLength={100}
+                required
+                value={profileName}
+                onChange={(event) => setProfileName(event.target.value)}
+              />
+              <label htmlFor="account-profile-email">Email address</label>
+              <input
+                id="account-profile-email"
+                type="email"
+                autoComplete="email"
+                maxLength={254}
+                required
+                value={profileEmail}
+                onChange={(event) => setProfileEmail(event.target.value)}
+              />
+              {profileEmail.trim().toLowerCase() !== user.email && (
+                <>
+                  <label htmlFor="account-profile-current-password">
+                    Current password
+                  </label>
+                  <input
+                    id="account-profile-current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    maxLength={72}
+                    value={currentPassword}
+                    onChange={(event) => setCurrentPassword(event.target.value)}
+                  />
+                  <p className="auth-field-hint">
+                    Confirm your password to change the sign-in email.
+                  </p>
+                </>
+              )}
+              <label htmlFor="account-profile-mobile">Mobile number</label>
+              <input
+                id="account-profile-mobile"
+                type="tel"
+                autoComplete="tel"
+                maxLength={20}
+                value={profileMobile}
+                onChange={(event) => setProfileMobile(event.target.value)}
+              />
+              <div className="account-profile-actions">
+                <button
+                  className="button button-primary"
+                  type="submit"
+                  disabled={isSavingProfile}
+                >
+                  {isSavingProfile ? "Saving…" : "Save changes"}
+                </button>
+                <button
+                  className="button button-outline"
+                  type="button"
+                  disabled={isSavingProfile}
+                  onClick={cancelProfileEdit}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           ) : (
-            <ul className="account-product-order-list">
-              {orders.map((order) => (
-                <li className="account-product-order" key={order._id}>
-                  <div>
-                    <strong>
-                      {order.orderType === "demo"
-                        ? "Demo order"
-                        : `Order ${order.orderReference || formatOrderReference(order._id)}`}
-                    </strong>
-                    <p>
-                      {order.items.map((item) => `${item.name} × ${item.quantity}`).join(" · ")}
-                    </p>
-                    <time dateTime={order.createdAt}>
-                      {formatRequestDate(order.createdAt)}
-                    </time>
-                  </div>
-                  <div className="account-product-order-total">
-                    <strong>{formatCurrency(order.total)}</strong>
-                    <span>
-                      {order.orderType === "demo"
-                        ? "Demo payment"
-                        : order.orderType === "request"
-                        ? "Admin request"
-                        : order.paymentStatus === "paid"
-                          ? "Paid"
-                          : order.paymentStatus === "refunded"
-                            ? "Refunded"
-                            : "Payment pending"}
-                    </span>
-                    <span>
-                      {order.orderType === "demo" && order.status === "successful"
-                        ? "Successful"
-                        : order.status}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <dl className="account-details">
+              <div>
+                <dt>Email address</dt>
+                <dd>{user.email}</dd>
+              </div>
+              <div>
+                <dt>Mobile number</dt>
+                <dd>{user.mobile || "Not added yet"}</dd>
+              </div>
+            </dl>
           )}
         </section>
-        <section
-          className="account-bracelet-requests"
-          aria-labelledby="account-bracelet-requests-title"
-        >
-          <div className="account-section-heading">
-            <div>
-              <p className="auth-kicker">Your custom designs</p>
-              <h2 id="account-bracelet-requests-title">Bracelet requests</h2>
-            </div>
-            <Link className="account-section-link" to="/bracelet-builder">
-              Design another <span aria-hidden="true">→</span>
-            </Link>
+        <section className="account-orders-shortcut" aria-labelledby="account-orders-title">
+          <div>
+            <p className="auth-kicker">Your purchases</p>
+            <h2 id="account-orders-title">My orders</h2>
+            <p>Track delivery, check payment status, and find your receipts.</p>
           </div>
-          {requestError && (
-            <p className="auth-error" role="alert">{requestError}</p>
-          )}
-          {isLoadingRequests ? (
-            <p className="account-request-empty" role="status">
-              Loading your bracelet requests…
-            </p>
-          ) : requestError ? null : braceletOrders.length === 0 ? (
-            <div className="account-request-empty">
-              <p>You haven’t sent a bracelet design request yet.</p>
-              <Link className="button button-outline" to="/bracelet-builder">
-                Create your first bracelet
-              </Link>
-            </div>
-          ) : (
-            <ul className="account-bracelet-list">
-              {braceletOrders.map((order) => (
-                <li className="account-bracelet-card" key={order._id}>
-                  <div className="account-bracelet-overview">
-                    <BraceletDesignPreview
-                      braceletStyle={order.braceletStyle}
-                      charms={order.charms}
-                      className="account-bracelet-preview"
-                    />
-                    <div className="account-bracelet-summary">
-                      <h3>{order.braceletStyle.name} bracelet</h3>
-                      <p>
-                        Sent {formatRequestDate(order.createdAt)} ·{" "}
-                        {order.charms.length} charm{order.charms.length === 1 ? "" : "s"}
-                      </p>
-                      <strong>{formatCurrency(order.totalPrice)}</strong>
-                    </div>
-                    <span className={`account-bracelet-status is-${order.status}`}>
-                      {order.status === "approved"
-                        ? "Accepted"
-                        : order.status === "rejected"
-                          ? "Declined"
-                          : "Under review"}
-                    </span>
-                  </div>
-                  <ol className="account-request-updates">
-                    {order.notifications.map((notification, index) => (
-                      <li
-                        className={`is-${notification.type}`}
-                        key={notification.eventId || `${order._id}-${index}`}
-                      >
-                        <span className="account-update-marker" aria-hidden="true" />
-                        <div>
-                          <strong>{notificationTitle(notification.type)}</strong>
-                          <p>{notification.message}</p>
-                          <time dateTime={notification.createdAt}>
-                            {formatRequestDate(notification.createdAt)}
-                          </time>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                  <p className="account-bracelet-charms">
-                    <strong>Your charms:</strong>{" "}
-                    {order.charms.map((charm) => charm.name).join(" · ")}
-                  </p>
-                  {order.shippingAddress && (
-                    <address className="account-shipping-address">
-                      <strong>Shipping to:</strong>{" "}
-                      {order.shippingAddress.fullName} ·{" "}
-                      {order.shippingAddress.street}, {order.shippingAddress.city},{" "}
-                      {order.shippingAddress.state} {order.shippingAddress.postalCode},{" "}
-                      {order.shippingAddress.country} · {order.shippingAddress.phone}
-                    </address>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          <Link className="button button-outline" to="/my-orders">
+            View orders
+          </Link>
         </section>
         <section className="account-shop-invitation" aria-labelledby="account-shop-title">
           <span className="account-shop-mark" aria-hidden="true">✿</span>

@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import {
   createManualPaidProductOrder,
   createRazorpayOrder,
-  createProductRequest,
   verifyRazorpayPayment,
 } from "../services/shipping.js";
 import formatCurrency from "../utils/formatCurrency.js";
+import { SHIPPING_COST } from "../utils/orderPricing.js";
 
 const initialAddress = {
   fullName: "",
@@ -30,23 +30,32 @@ function loadRazorpayCheckout() {
   });
 }
 
-function redirectToSuccess(successDetails) {
-  window.sessionStorage.setItem(
-    "the-knotty-knot-order-success",
-    JSON.stringify(successDetails),
-  );
-  window.location.replace("/order-success");
-}
-
 export default function CheckoutPage() {
+  const navigate = useNavigate();
   const { user } = useAuth();
-  const { items, subtotal, clearCart, syncError, retryCartSync } = useCart();
+  const {
+    items,
+    subtotal,
+    isReady: isCartReady,
+    clearCart,
+    syncError,
+    retryCartSync,
+  } = useCart();
   const [address, setAddress] = useState(initialAddress);
   const [isPaying, setIsPaying] = useState(false);
   const [error, setError] = useState("");
-  const hasRequestItems = items.some((item) => item.orderMode === "request");
-  const hasPaymentItems = items.some((item) => item.orderMode !== "request");
-  const hasMixedCheckout = hasRequestItems && hasPaymentItems;
+
+  function redirectToSuccess(successDetails) {
+    try {
+      window.sessionStorage.setItem(
+        "the-knotty-knot-order-success",
+        JSON.stringify(successDetails),
+      );
+    } catch {
+      // Router state still carries the confirmation details if storage is unavailable.
+    }
+    navigate("/order-success", { replace: true, state: successDetails });
+  }
 
   useEffect(() => {
     if (!user) return;
@@ -67,37 +76,30 @@ export default function CheckoutPage() {
     event.preventDefault();
     setError("");
     setIsPaying(true);
-    const checkoutItems = items.map((item) => ({
-      productId: item.productId,
-      quantity: item.quantity,
-      selectedColor: item.selectedColor,
-      selectedSize: item.selectedSize,
-    }));
+    const checkoutItems = items.map((item) =>
+      item.kind === "bracelet"
+        ? {
+            kind: "bracelet",
+            quantity: item.quantity,
+            bracelet: {
+              styleId: item.bracelet.styleId,
+              charmIds: item.bracelet.charmIds,
+              charmPositions: item.bracelet.charmPositions,
+              wristSize: item.bracelet.wristSize || "",
+              notes: item.bracelet.notes || "",
+            },
+          }
+        : {
+            kind: "product",
+            productId: item.productId,
+            quantity: item.quantity,
+            selectedColor: item.selectedColor,
+            selectedSize: item.selectedSize,
+          },
+    );
     const shippingAddress = address;
 
     try {
-      if (hasMixedCheckout) {
-        throw new Error(
-          "Bracelet requests and crochet payments must be checked out separately.",
-        );
-      }
-
-      if (hasRequestItems) {
-        const request = await createProductRequest({
-          items: checkoutItems,
-          shippingAddress,
-        });
-        clearCart();
-        redirectToSuccess({
-          orderId: request.orderId,
-          orderReference: request.orderReference,
-          total: request.total,
-          shippingCost: request.shippingCost,
-          orderType: "request",
-        });
-        return;
-      }
-
       let checkout;
       try {
         checkout = await createRazorpayOrder({
@@ -137,7 +139,7 @@ export default function CheckoutPage() {
         amount: checkout.amount,
         currency: checkout.currency,
         name: "The Knotty Knot",
-        description: "Handmade crochet order",
+        description: "Handmade order",
         order_id: checkout.razorpayOrderId,
         prefill: {
           name: address.fullName,
@@ -190,6 +192,21 @@ export default function CheckoutPage() {
     }
   }
 
+  if (!isCartReady) {
+    return (
+      <main className="checkout-page">
+        {syncError ? (
+          <p className="auth-error" role="alert">
+            {syncError}{" "}
+            <button type="button" onClick={retryCartSync}>Retry</button>
+          </p>
+        ) : (
+          <p role="status">Loading your bag…</p>
+        )}
+      </main>
+    );
+  }
+
   if (items.length === 0) {
     return (
       <main className="checkout-page">
@@ -199,7 +216,7 @@ export default function CheckoutPage() {
     );
   }
 
-  const total = subtotal;
+  const total = subtotal + SHIPPING_COST;
 
   return (
     <main className="checkout-page">
@@ -302,33 +319,32 @@ export default function CheckoutPage() {
               type="submit"
               disabled={isPaying}
             >
-              {isPaying
-                ? hasRequestItems
-                  ? "Sending request…"
-                  : "Opening secure payment…"
-                : hasRequestItems
-                    ? "Send request to admin"
-                    : `Pay ${formatCurrency(total)}`}
+              {isPaying ? "Opening secure payment…" : `Pay ${formatCurrency(total)}`}
             </button>
             <p className="checkout-payment-note">
-              {hasRequestItems
-                ? "This bracelet request will be reviewed by an admin. No payment is required now."
-                : "Razorpay will securely process online payments when enabled. Until then, crochet orders use our temporary manual-payment process."}
+              Razorpay will securely process online payments when enabled.
+              Until then, orders use our temporary manual-payment process.
             </p>
           </form>
 
           <aside className="checkout-summary">
             <h2>Order summary</h2>
             {items.map((item) => (
-              <p key={`${item.productId}-${item.selectedColor}-${item.selectedSize}`}>
-                <span>{item.name} × {item.quantity}</span>
+              <p key={item.kind === "bracelet"
+                ? `bracelet-${item.braceletId}`
+                : `${item.productId}-${item.selectedColor}-${item.selectedSize}`}>
+                <span>
+                  {item.name} × {item.quantity}
+                  {item.bracelet?.charmNames?.length > 0 &&
+                    ` · ${item.bracelet.charmNames.join(", ")}`}
+                </span>
                 <strong>{formatCurrency(item.price * item.quantity)}</strong>
               </p>
             ))}
             <p><span>Items subtotal</span><strong>{formatCurrency(subtotal)}</strong></p>
             <p>
               <span>Shipping</span>
-              <strong>Confirmed by admin</strong>
+              <strong>{formatCurrency(SHIPPING_COST)}</strong>
             </p>
             <p className="checkout-total">
               <span>Total</span>

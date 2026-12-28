@@ -12,6 +12,23 @@ const storageKey = "the-knotty-knot-cart";
 const ownerStorageKey = "the-knotty-knot-cart-owner";
 const CartContext = createContext(null);
 
+function getBraceletId(bracelet) {
+  return JSON.stringify({
+    styleId: bracelet.styleId,
+    charmIds: bracelet.charmIds,
+    charmPositions: bracelet.charmPositions,
+    wristSize: bracelet.wristSize || "",
+    notes: bracelet.notes || "",
+  });
+}
+
+function getCartItemKey(item) {
+  if (item.kind === "bracelet" || item.bracelet) {
+    return `bracelet:${item.braceletId || getBraceletId(item.bracelet)}`;
+  }
+  return `product:${item.productId}:${item.selectedColor || ""}:${item.selectedSize || ""}`;
+}
+
 function readSavedCart() {
   try {
     const saved = window.localStorage.getItem(storageKey);
@@ -21,14 +38,18 @@ function readSavedCart() {
     return items.filter(
       (item) =>
         item &&
-        typeof item.productId === "string" &&
         Number.isSafeInteger(item.quantity) &&
         item.quantity > 0 &&
         item.quantity <= 20 &&
         typeof item.name === "string" &&
         typeof item.price === "number" &&
         Number.isFinite(item.price) &&
-        item.price >= 0,
+        item.price >= 0 &&
+        (item.kind === "bracelet"
+          ? item.bracelet &&
+            typeof item.bracelet.styleId === "string" &&
+            Array.isArray(item.bracelet.charmIds)
+          : typeof item.productId === "string"),
     );
   } catch (error) {
     console.error("Could not load the saved shopping bag.", error);
@@ -39,13 +60,10 @@ function readSavedCart() {
 function mergeCartItems(remoteItems, localItems) {
   const merged = new Map();
   for (const item of remoteItems) {
-    merged.set(
-      `${item.productId}:${item.selectedColor}:${item.selectedSize}`,
-      item,
-    );
+    merged.set(getCartItemKey(item), item);
   }
   for (const item of localItems) {
-    const key = `${item.productId}:${item.selectedColor}:${item.selectedSize}`;
+    const key = getCartItemKey(item);
     const existing = merged.get(key);
     merged.set(
       key,
@@ -58,7 +76,7 @@ function mergeCartItems(remoteItems, localItems) {
 }
 
 export function CartProvider({ children }) {
-  const { user } = useAuth();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const userId = user?._id || "";
   const [items, setItems] = useState(readSavedCart);
   const [cartOwnerId, setCartOwnerId] = useState(() => {
@@ -88,8 +106,16 @@ export function CartProvider({ children }) {
   }, [items, cartOwnerId]);
 
   useEffect(() => {
+    if (isAuthLoading) {
+      return undefined;
+    }
     if (!userId) {
       setLoadedUserId("");
+      setSyncError("");
+      if (cartOwnerId) {
+        setItems([]);
+        setCartOwnerId("");
+      }
       return undefined;
     }
     const controller = new AbortController();
@@ -117,15 +143,30 @@ export function CartProvider({ children }) {
         }
       });
     return () => controller.abort();
-  }, [userId, syncAttempt]);
+  }, [userId, isAuthLoading, syncAttempt]);
 
   useEffect(() => {
     if (!userId || loadedUserId !== userId) return undefined;
     const snapshot = items.map((item) => ({
-      productId: item.productId,
-      quantity: item.quantity,
-      selectedColor: item.selectedColor || "",
-      selectedSize: item.selectedSize || "",
+      ...(item.kind === "bracelet"
+        ? {
+            kind: "bracelet",
+            quantity: item.quantity,
+            bracelet: {
+              styleId: item.bracelet.styleId,
+              charmIds: item.bracelet.charmIds,
+              charmPositions: item.bracelet.charmPositions,
+              wristSize: item.bracelet.wristSize || "",
+              notes: item.bracelet.notes || "",
+            },
+          }
+        : {
+            kind: "product",
+            productId: item.productId,
+            quantity: item.quantity,
+            selectedColor: item.selectedColor || "",
+            selectedSize: item.selectedSize || "",
+          }),
     }));
     const timeout = window.setTimeout(() => {
       saveQueue.current = saveQueue.current
@@ -141,30 +182,46 @@ export function CartProvider({ children }) {
     return () => window.clearTimeout(timeout);
   }, [items, userId, loadedUserId]);
 
+  const visibleItems =
+    cartOwnerId && cartOwnerId !== userId ? [] : items;
+  const isReady =
+    !isAuthLoading &&
+    (userId
+      ? loadedUserId === userId || Boolean(syncError)
+      : !cartOwnerId);
+
   function retryCartSync() {
     setSyncError("");
     setSyncAttempt((current) => current + 1);
   }
 
   function addItem(product, selectedColor = "", selectedSize = "") {
+    if (!isReady) {
+      return;
+    }
     const productId = product._id;
     setCartOwnerId(userId);
     setItems((current) => {
-      const existing = current.find(
+      const ownedItems =
+        cartOwnerId && cartOwnerId !== userId ? [] : current;
+      const existing = ownedItems.find(
         (item) =>
           item.productId === productId &&
           item.selectedColor === selectedColor &&
           item.selectedSize === selectedSize,
       );
       if (existing) {
-        return current.map((item) =>
-          item === existing ? { ...item, quantity: item.quantity + 1 } : item,
+        return ownedItems.map((item) =>
+          item === existing
+            ? { ...item, quantity: Math.min(20, item.quantity + 1) }
+            : item,
         );
       }
 
       return [
-        ...current,
+        ...ownedItems,
         {
+          kind: "product",
           productId,
           name: product.name,
           image: product.images?.[0] || "",
@@ -172,37 +229,77 @@ export function CartProvider({ children }) {
           quantity: 1,
           selectedColor,
           selectedSize,
-          orderMode: product.orderMode || "payment",
         },
       ];
     });
   }
 
-  function updateQuantity(productId, selectedColor, selectedSize, quantity) {
+  function addBraceletItem(item) {
+    if (!isReady) {
+      return;
+    }
+
+    const bracelet = {
+      styleId: item.bracelet.styleId,
+      charmIds: item.bracelet.charmIds,
+      charmPositions: item.bracelet.charmPositions,
+      wristSize: item.bracelet.wristSize || "",
+      notes: item.bracelet.notes || "",
+    };
+    const braceletId = getBraceletId(bracelet);
+    setCartOwnerId(userId);
+    setItems((current) => {
+      const ownedItems =
+        cartOwnerId && cartOwnerId !== userId ? [] : current;
+      const existing = ownedItems.find(
+        (entry) => getCartItemKey(entry) === `bracelet:${braceletId}`,
+      );
+      if (existing) {
+        return ownedItems.map((entry) =>
+          entry === existing
+            ? { ...entry, quantity: Math.min(20, entry.quantity + 1) }
+            : entry,
+        );
+      }
+
+      return [
+        ...ownedItems,
+        {
+          kind: "bracelet",
+          braceletId,
+          bracelet: {
+            ...bracelet,
+            charmNames: item.bracelet.charmNames || [],
+          },
+          name: item.name,
+          image: item.image || "",
+          price: item.price,
+          quantity: 1,
+          selectedColor: "",
+          selectedSize: "",
+        },
+      ];
+    });
+  }
+
+  function updateQuantity(item, quantity) {
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 20) {
       return;
     }
+    const targetKey = getCartItemKey(item);
     setCartOwnerId(userId);
     setItems((current) =>
       current.map((item) =>
-        item.productId === productId &&
-        item.selectedColor === selectedColor &&
-        item.selectedSize === selectedSize
-          ? { ...item, quantity }
-          : item,
+        getCartItemKey(item) === targetKey ? { ...item, quantity } : item,
       ),
     );
   }
 
-  function removeItem(productId, selectedColor, selectedSize) {
+  function removeItem(item) {
+    const targetKey = getCartItemKey(item);
     setCartOwnerId(userId);
     setItems((current) =>
-      current.filter(
-        (item) =>
-          item.productId !== productId ||
-          item.selectedColor !== selectedColor ||
-          item.selectedSize !== selectedSize,
-      ),
+      current.filter((entry) => getCartItemKey(entry) !== targetKey),
     );
   }
 
@@ -211,8 +308,8 @@ export function CartProvider({ children }) {
     setItems([]);
   }
 
-  const itemCount = items.reduce((total, item) => total + item.quantity, 0);
-  const subtotal = items.reduce(
+  const itemCount = visibleItems.reduce((total, item) => total + item.quantity, 0);
+  const subtotal = visibleItems.reduce(
     (total, item) => total + item.price * item.quantity,
     0,
   );
@@ -220,10 +317,12 @@ export function CartProvider({ children }) {
   return (
     <CartContext.Provider
       value={{
-        items,
+        items: visibleItems,
         itemCount,
         subtotal,
+        isReady,
         addItem,
+        addBraceletItem,
         updateQuantity,
         removeItem,
         clearCart,

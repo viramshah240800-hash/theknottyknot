@@ -2,7 +2,6 @@ import mongoose from "mongoose";
 import braceletPricing from "./braceletPricing.js";
 import { isValidBraceletGridFsImageUrl } from "./imageUrl.js";
 
-const orderStatuses = new Set(["pending", "approved", "rejected"]);
 const objectIdPattern = /^[a-f\d]{24}$/i;
 
 function isRecord(value) {
@@ -65,7 +64,7 @@ export function validateCharmInput(input) {
   return validateCatalogItem(input, "Charm");
 }
 
-export function validateBraceletOrderInput(input) {
+export function validateBraceletDesignInput(input) {
   if (!isRecord(input)) {
     return { error: "Provide your bracelet design." };
   }
@@ -90,26 +89,26 @@ export function validateBraceletOrderInput(input) {
   if (
     input.charmPositions !== undefined &&
     (!Array.isArray(input.charmPositions) ||
-      input.charmPositions.length !== input.charmIds.length ||
-      input.charmPositions.some(
-        (position) =>
-          !isRecord(position) ||
-          typeof position.x !== "number" ||
-          !Number.isFinite(position.x) ||
-          position.x < 0 ||
-          position.x > 100 ||
-          typeof position.y !== "number" ||
-          !Number.isFinite(position.y) ||
-          position.y < 0 ||
-          position.y > 100,
-      ))
+      (input.charmPositions.length > 0 &&
+        (input.charmPositions.length !== input.charmIds.length ||
+          input.charmPositions.some(
+            (position) =>
+              !isRecord(position) ||
+              typeof position.x !== "number" ||
+              !Number.isFinite(position.x) ||
+              position.x < 0 ||
+              position.x > 100 ||
+              typeof position.y !== "number" ||
+              !Number.isFinite(position.y) ||
+              position.y < 0 ||
+              position.y > 100,
+          ))))
   ) {
     return { error: "Bracelet charm positions must be valid percentages." };
   }
 
   const wristSize = input.wristSize ?? "";
   const notes = input.notes ?? "";
-  const shippingAddress = input.shippingAddress;
 
   if (!validText(wristSize, 100)) {
     return { error: "Wrist size must be 100 characters or fewer." };
@@ -119,58 +118,15 @@ export function validateBraceletOrderInput(input) {
     return { error: "Notes must be 500 characters or fewer." };
   }
 
-  if (!isRecord(shippingAddress)) {
-    return { error: "Provide a shipping address for your bracelet request." };
-  }
-
-  const addressLimits = {
-    fullName: 100,
-    phone: 20,
-    street: 200,
-    city: 100,
-    state: 100,
-    postalCode: 20,
-    country: 100,
-  };
-  for (const [field, maximumLength] of Object.entries(addressLimits)) {
-    if (!validText(shippingAddress[field], maximumLength, true)) {
-      return {
-        error: `Shipping ${field} is required and must be ${maximumLength} characters or fewer.`,
-      };
-    }
-  }
-
   return {
     data: {
       styleId: input.styleId.toLowerCase(),
       charmIds: input.charmIds.map((id) => id.toLowerCase()),
-      charmPositions: input.charmPositions?.map(({ x, y }) => ({ x, y })) || [],
+      charmPositions: input.charmPositions?.length
+        ? input.charmPositions.map(({ x, y }) => ({ x, y }))
+        : [],
       wristSize: wristSize.trim(),
       notes: notes.trim(),
-      shippingAddress: Object.fromEntries(
-        Object.keys(addressLimits).map((field) => [
-          field,
-          shippingAddress[field].trim(),
-        ]),
-      ),
-    },
-  };
-}
-
-export function validateBraceletOrderStatusInput(input) {
-  if (!isRecord(input) || !orderStatuses.has(input.status)) {
-    return { error: "Choose a valid bracelet order status." };
-  }
-
-  const adminResponse = input.adminResponse ?? "";
-  if (!validText(adminResponse, 1000)) {
-    return { error: "Admin response must be 1,000 characters or fewer." };
-  }
-
-  return {
-    data: {
-      status: input.status,
-      adminResponse: adminResponse.trim(),
     },
   };
 }

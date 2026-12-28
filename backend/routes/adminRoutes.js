@@ -14,10 +14,8 @@ import {
 } from "../controllers/adminController.js";
 import {
   deleteAdminCharm,
-  getAdminBraceletOrders,
   getAdminCharms,
   saveAdminCharm,
-  updateAdminBraceletOrder,
 } from "../controllers/braceletController.js";
 import { uploadAdminBraceletImage } from "../controllers/braceletImageController.js";
 import {
@@ -81,7 +79,4 @@ router.post(
   uploadImages.single("image"),
   uploadAdminBraceletImage,
 );
-router.get("/bracelet-builder/orders", getAdminBraceletOrders);
-router.put("/bracelet-builder/orders/:id", updateAdminBraceletOrder);
-
 export default router;

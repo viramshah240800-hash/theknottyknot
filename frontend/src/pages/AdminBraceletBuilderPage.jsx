@@ -1,12 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import BraceletDesignPreview from "../components/BraceletDesignPreview.jsx";
-import formatCurrency from "../utils/formatCurrency.js";
 import {
   deleteAdminCharm,
-  getAdminBraceletOrders,
   getAdminCharms,
-  saveAdminBraceletOrder,
   saveAdminCharm,
   uploadAdminBraceletImage,
 } from "../services/adminBracelets.js";
@@ -22,24 +18,15 @@ function requestMessage(error, fallback) {
   return error.response?.data?.message || fallback;
 }
 
-function orderCustomer(order) {
-  return order.user?.name || order.user?.email || "Customer account unavailable";
-}
-
-function orderDate(value) {
-  return value ? new Date(value).toLocaleDateString() : "Date unavailable";
-}
-
 export default function AdminBraceletBuilderPage() {
+  const charmDialogRef = useRef(null);
   const [charms, setCharms] = useState([]);
-  const [orders, setOrders] = useState([]);
-  const [activeView, setActiveView] = useState("charms");
   const [charmForm, setCharmForm] = useState(emptyCharm);
   const [charmFile, setCharmFile] = useState(null);
   const [editingCharmId, setEditingCharmId] = useState("");
+  const [updatingCharmId, setUpdatingCharmId] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingCharm, setIsSavingCharm] = useState(false);
-  const [savingOrderId, setSavingOrderId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -47,12 +34,7 @@ export default function AdminBraceletBuilderPage() {
     setError("");
 
     try {
-      const [nextCharms, nextOrders] = await Promise.all([
-        getAdminCharms(signal),
-        getAdminBraceletOrders(signal),
-      ]);
-      setCharms(nextCharms);
-      setOrders(nextOrders);
+      setCharms(await getAdminCharms(signal));
     } catch (requestError) {
       if (!signal?.aborted) {
         setError(
@@ -102,12 +84,31 @@ export default function AdminBraceletBuilderPage() {
     setCharmFile(null);
     setError("");
     setNotice("");
+    charmDialogRef.current?.showModal();
   }
 
   function resetCharmForm() {
     setEditingCharmId("");
     setCharmForm(emptyCharm);
     setCharmFile(null);
+  }
+
+  function handleCharmDialogClose() {
+    resetCharmForm();
+    setError("");
+  }
+
+  function openNewCharmDialog() {
+    resetCharmForm();
+    setError("");
+    setNotice("");
+    charmDialogRef.current?.showModal();
+  }
+
+  function closeCharmDialog() {
+    if (!isSavingCharm) {
+      charmDialogRef.current?.close();
+    }
   }
 
   async function submitCharm(event) {
@@ -123,6 +124,7 @@ export default function AdminBraceletBuilderPage() {
     setIsSavingCharm(true);
 
     try {
+      const wasEditing = Boolean(editingCharmId);
       let image = charmForm.image;
       if (charmFile) {
         image = await uploadAdminBraceletImage(charmFile);
@@ -131,8 +133,8 @@ export default function AdminBraceletBuilderPage() {
       }
 
       await saveAdminCharm(editingCharmId, { ...charmForm, image });
-      resetCharmForm();
-      setNotice(editingCharmId ? "Charm updated." : "Charm added.");
+      charmDialogRef.current?.close();
+      setNotice(wasEditing ? "Charm updated." : "Charm added.");
       await loadData();
     } catch (requestError) {
       setError(requestMessage(requestError, "The charm could not be saved."));
@@ -141,10 +143,57 @@ export default function AdminBraceletBuilderPage() {
     }
   }
 
+  async function updateCharmVisibility(charm, isActive) {
+    if (isActive === charm.isActive) {
+      return;
+    }
+
+    const previousCharm = charm;
+    setError("");
+    setNotice("");
+    setUpdatingCharmId(charm._id);
+    setCharms((current) =>
+      current.map((item) =>
+        item._id === charm._id ? { ...item, isActive } : item,
+      ),
+    );
+
+    try {
+      const updatedCharm = await saveAdminCharm(charm._id, {
+        name: charm.name,
+        description: charm.description || "",
+        image: charm.image,
+        isActive,
+      });
+      setCharms((current) =>
+        current.map((item) =>
+          item._id === updatedCharm._id ? updatedCharm : item,
+        ),
+      );
+      setNotice(
+        `${charm.name} is now ${isActive ? "visible" : "hidden"} to customers.`,
+      );
+    } catch (requestError) {
+      setCharms((current) =>
+        current.map((item) =>
+          item._id === previousCharm._id ? previousCharm : item,
+        ),
+      );
+      setError(
+        requestMessage(
+          requestError,
+          `The charm could not be ${isActive ? "shown" : "hidden"}.`,
+        ),
+      );
+    } finally {
+      setUpdatingCharmId("");
+    }
+  }
+
   async function removeCharm(charm) {
     if (
       !window.confirm(
-        `Delete "${charm.name}"? Existing bracelet requests will keep their saved design.`,
+        `Delete "${charm.name}"? Existing orders will keep their saved design.`,
       )
     ) {
       return;
@@ -166,94 +215,29 @@ export default function AdminBraceletBuilderPage() {
     }
   }
 
-  function updateOrder(orderId, field, value) {
-    setOrders((current) =>
-      current.map((order) =>
-        order._id === orderId ? { ...order, [field]: value } : order,
-      ),
-    );
-  }
-
-  async function submitOrderUpdate(event, order) {
-    event.preventDefault();
-    setError("");
-    setNotice("");
-    setSavingOrderId(order._id);
-
-    try {
-      const updatedOrder = await saveAdminBraceletOrder(order._id, {
-        status: order.status,
-        adminResponse: order.adminResponse || "",
-      });
-      setOrders((current) =>
-        current.map((currentOrder) =>
-          currentOrder._id === updatedOrder._id ? updatedOrder : currentOrder,
-        ),
-      );
-      setNotice("Bracelet request updated.");
-    } catch (requestError) {
-      setError(
-        requestMessage(requestError, "The bracelet request could not be updated."),
-      );
-    } finally {
-      setSavingOrderId("");
-    }
-  }
-
-  const pendingRequestCount = orders.filter(
-    (order) => order.status === "pending",
-  ).length;
-
   return (
     <main className="admin-page admin-bracelet-page">
       <header className="admin-bracelet-heading">
         <div>
           <p className="eyebrow">Admin tools</p>
-          <h1>Bracelet charms &amp; requests</h1>
-          <p>Manage the charm catalog and handle customer bracelet requests.</p>
+          <h1>Bracelet charms</h1>
+          <p>Manage the charm designs available in the bracelet builder.</p>
         </div>
-        <Link className="button button-outline" to="/admin">
-          Back to dashboard
-        </Link>
+        <div className="admin-heading-actions">
+          <Link className="button button-outline" to="/admin/orders">
+            Orders
+          </Link>
+          <Link className="button button-outline" to="/admin">
+            Back to dashboard
+          </Link>
+        </div>
       </header>
 
       {error && <p className="catalog-inline-message" role="alert">{error}</p>}
       {notice && <p className="admin-notice" role="status">{notice}</p>}
       {isLoading ? (
-        <p className="catalog-loading" role="status">Loading bracelet data…</p>
+        <p className="catalog-loading" role="status">Loading charm catalog…</p>
       ) : (
-        <>
-          <nav
-            className="admin-bracelet-switcher"
-            aria-label="Bracelet management sections"
-          >
-            <button
-              className={activeView === "charms" ? "is-active" : ""}
-              type="button"
-              aria-pressed={activeView === "charms"}
-              onClick={() => setActiveView("charms")}
-            >
-              <span>
-                <strong>Charm catalog</strong>
-                <small>Add, edit, and control customer-visible charms</small>
-              </span>
-              <b>{charms.length}</b>
-            </button>
-            <button
-              className={activeView === "requests" ? "is-active" : ""}
-              type="button"
-              aria-pressed={activeView === "requests"}
-              onClick={() => setActiveView("requests")}
-            >
-              <span>
-                <strong>Bracelet requests</strong>
-                <small>Review designs submitted by customers</small>
-              </span>
-              <b>{pendingRequestCount} pending</b>
-            </button>
-          </nav>
-
-          {activeView === "charms" ? (
           <section
             className="admin-bracelet-panel admin-bracelet-charm-admin"
             aria-label="Charm management"
@@ -261,242 +245,226 @@ export default function AdminBraceletBuilderPage() {
             <div className="admin-bracelet-panel-heading">
               <div>
                 <p className="eyebrow">Charm catalog</p>
-                <h2>{editingCharmId ? "Edit charm" : "Add a charm"}</h2>
+                <h2>Manage charms</h2>
                 <p className="admin-bracelet-section-description">
                   These are the charms customers can choose for their bracelets.
                 </p>
               </div>
-              {editingCharmId && (
-                <button className="admin-text-button" type="button" onClick={resetCharmForm}>
-                  Cancel edit
-                </button>
-              )}
-            </div>
-            <form className="admin-bracelet-form" onSubmit={submitCharm}>
-              <label htmlFor="bracelet-charm-name">Charm name</label>
-              <input
-                id="bracelet-charm-name"
-                name="name"
-                maxLength={100}
-                required
-                value={charmForm.name}
-                onChange={updateForm}
-              />
-              <label htmlFor="bracelet-charm-description">Description</label>
-              <textarea
-                id="bracelet-charm-description"
-                name="description"
-                maxLength={500}
-                rows={2}
-                value={charmForm.description}
-                onChange={updateForm}
-              />
-              <label htmlFor="bracelet-charm-image">Charm image</label>
-              <input
-                id="bracelet-charm-image"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={selectImage}
-              />
-              <p className="admin-bracelet-image-note">
-                For the cleanest bracelet preview, use one close-up charm on a
-                transparent background (PNG or WebP).
-              </p>
-              {charmFile && <p className="admin-file-name">{charmFile.name}</p>}
-              {charmForm.image && !charmFile && (
-                <img
-                  className="admin-bracelet-preview"
-                  src={charmForm.image}
-                  alt="Current charm"
-                />
-              )}
-              <label className="admin-bracelet-checkbox">
-                <input
-                  name="isActive"
-                  type="checkbox"
-                  checked={charmForm.isActive}
-                  onChange={updateForm}
-                />
-                Available to customers
-              </label>
               <button
                 className="button button-primary"
-                type="submit"
-                disabled={isSavingCharm}
+                type="button"
+                onClick={openNewCharmDialog}
               >
-                {isSavingCharm ? "Saving…" : editingCharmId ? "Save charm" : "Add charm"}
+                Add charm
               </button>
-            </form>
+            </div>
+            <dialog
+              className="admin-management-dialog"
+              ref={charmDialogRef}
+              aria-labelledby="bracelet-charm-dialog-title"
+              onClose={handleCharmDialogClose}
+              onClick={(event) => {
+                if (!isSavingCharm && event.target === event.currentTarget) {
+                  charmDialogRef.current?.close();
+                }
+              }}
+              onCancel={(event) => {
+                if (isSavingCharm) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              <div className="admin-panel-heading">
+                <div>
+                  <p className="auth-kicker">Charm catalog</p>
+                  <h2 id="bracelet-charm-dialog-title">
+                    {editingCharmId ? "Edit charm" : "Add a charm"}
+                  </h2>
+                </div>
+                <button
+                  className="admin-dialog-close"
+                  type="button"
+                  aria-label="Close charm form"
+                  disabled={isSavingCharm}
+                  onClick={closeCharmDialog}
+                >
+                  ×
+                </button>
+              </div>
+
+              {error && (
+                <p className="auth-error admin-message" role="alert">
+                  {error}
+                </p>
+              )}
+
+              <form className="admin-bracelet-form" onSubmit={submitCharm}>
+                <label htmlFor="bracelet-charm-name">Charm name</label>
+                <input
+                  id="bracelet-charm-name"
+                  name="name"
+                  maxLength={100}
+                  required
+                  autoFocus
+                  value={charmForm.name}
+                  onChange={updateForm}
+                />
+                <label htmlFor="bracelet-charm-description">Description</label>
+                <textarea
+                  id="bracelet-charm-description"
+                  name="description"
+                  maxLength={500}
+                  rows={2}
+                  value={charmForm.description}
+                  onChange={updateForm}
+                />
+                <label htmlFor="bracelet-charm-image">Charm image</label>
+                <input
+                  id="bracelet-charm-image"
+                  className="admin-file-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={selectImage}
+                />
+                <label
+                  className="button button-outline admin-file-picker"
+                  htmlFor="bracelet-charm-image"
+                >
+                  Choose charm image
+                </label>
+                <p className="admin-bracelet-image-note">
+                  For the cleanest bracelet preview, use one close-up charm on a
+                  transparent background (PNG or WebP).
+                </p>
+                {charmFile && <p className="admin-file-name">{charmFile.name}</p>}
+                {charmForm.image && !charmFile && (
+                  <img
+                    className="admin-bracelet-preview"
+                    src={charmForm.image}
+                    alt="Current charm"
+                  />
+                )}
+                <label htmlFor="bracelet-charm-visibility">Visibility</label>
+                <select
+                  id="bracelet-charm-visibility"
+                  value={charmForm.isActive ? "visible" : "hidden"}
+                  onChange={(event) =>
+                    setCharmForm((current) => ({
+                      ...current,
+                      isActive: event.target.value === "visible",
+                    }))
+                  }
+                >
+                  <option value="visible">Visible to customers</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+                <div className="admin-dialog-actions">
+                  <button
+                    className="button button-outline"
+                    type="button"
+                    disabled={isSavingCharm}
+                    onClick={closeCharmDialog}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="button button-primary admin-submit"
+                    type="submit"
+                    disabled={isSavingCharm}
+                  >
+                    {isSavingCharm
+                      ? "Saving…"
+                      : editingCharmId
+                        ? "Save charm"
+                        : "Add charm"}
+                  </button>
+                </div>
+              </form>
+            </dialog>
 
             <div className="admin-bracelet-catalog-heading">
-              <h3>Available charm designs</h3>
+              <h3>All charms</h3>
               <span>{charms.length} total</span>
             </div>
-            <ul className="admin-bracelet-charm-grid">
-              {charms.map((charm) => (
-                <li key={charm._id}>
-                  <details className="admin-bracelet-charm-card">
-                    <summary>
-                      <div className="admin-bracelet-charm-image">
-                        <img src={charm.image} alt="" />
-                      </div>
-                      <div className="admin-bracelet-charm-card-info">
-                        <strong>{charm.name}</strong>
-                        <span
-                          className={`admin-bracelet-charm-status${charm.isActive ? " is-active" : ""}`}
-                        >
-                          {charm.isActive ? "Visible to customers" : "Hidden"}
-                        </span>
-                      </div>
-                      <span
-                        className="admin-bracelet-accordion-icon"
-                        aria-hidden="true"
-                      />
-                    </summary>
-                    <div className="admin-bracelet-charm-card-content">
-                      <p>
-                        {charm.description || "No description has been added."}
-                      </p>
-                      <div className="admin-bracelet-charm-card-actions">
-                        <button
-                          className="admin-text-button"
-                          type="button"
-                          onClick={() => editCharm(charm)}
-                        >
-                          Edit charm
-                        </button>
-                        <button
-                          className="admin-text-button admin-delete-button"
-                          type="button"
-                          onClick={() => removeCharm(charm)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  </details>
-                </li>
-              ))}
-              {charms.length === 0 && (
-                <li className="admin-bracelet-empty">
-                  No charms yet. Add a charm above to begin your catalog.
-                </li>
-              )}
-            </ul>
-          </section>
-          ) : (
-          <section className="admin-bracelet-orders">
-            <div className="admin-bracelet-panel-heading">
-              <div>
-                <p className="eyebrow">Customer requests</p>
-                <h2>Submitted bracelet designs</h2>
-                <p className="admin-bracelet-section-description">
-                  Review each customer’s charm sequence, then update its status or reply.
-                </p>
-              </div>
-              <span className="admin-bracelet-order-count">
-                {pendingRequestCount} pending · latest {orders.length} of 100
-              </span>
-            </div>
-            {orders.length === 0 ? (
-              <p className="admin-bracelet-empty">No bracelet requests yet.</p>
+            {charms.length === 0 ? (
+              <p className="admin-bracelet-empty">
+                No charms yet. Add a charm to begin your catalog.
+              </p>
             ) : (
-              <div className="admin-bracelet-order-list">
-                {orders.map((order) => (
-                  <details className="admin-bracelet-order" key={order._id}>
-                    <summary className="admin-bracelet-order-summary">
-                      <div>
-                        <span className="admin-bracelet-order-number">
-                          Request #{order._id.toString().slice(-6)}
-                        </span>
-                        <h3>{order.braceletStyle.name}</h3>
-                        <p>{orderCustomer(order)} · {orderDate(order.createdAt)}</p>
-                      </div>
-                      <div className="admin-bracelet-order-meta">
-                        <span className={`admin-bracelet-status is-${order.status}`}>
-                          {order.status.replaceAll("_", " ")}
-                        </span>
-                        <strong>{formatCurrency(order.totalPrice)}</strong>
-                        <span className="admin-bracelet-expand-hint">
-                          View request
-                        </span>
-                      </div>
-                    </summary>
-                    <div className="admin-bracelet-order-content">
-                      <div className="admin-bracelet-order-design">
-                        <BraceletDesignPreview
-                          braceletStyle={order.braceletStyle}
-                          charms={order.charms}
-                          className="admin-order-bracelet-preview"
-                        />
-                        <div className="admin-bracelet-order-details">
-                          <h4>Requested charm sequence</h4>
-                          <ol>
-                            {order.charms.map((charm) => (
-                              <li key={`${charm.id}-${charm.position}`}>
-                                <span>{charm.position + 1}. {charm.name}</span>
-                                <span>
-                                  {charm.price === 0
-                                    ? "Included"
-                                    : `+${formatCurrency(charm.price)}`}
-                                </span>
-                              </li>
-                            ))}
-                          </ol>
-                          {order.wristSize && <p><strong>Wrist size:</strong> {order.wristSize}</p>}
-                          {order.notes && <p><strong>Customer notes:</strong> {order.notes}</p>}
-                          {order.shippingAddress && (
-                            <p>
-                              <strong>Ship to:</strong>{" "}
-                              {order.shippingAddress.fullName} ·{" "}
-                              {order.shippingAddress.street},{" "}
-                              {order.shippingAddress.city},{" "}
-                              {order.shippingAddress.state}{" "}
-                              {order.shippingAddress.postalCode},{" "}
-                              {order.shippingAddress.country} ·{" "}
-                              {order.shippingAddress.phone}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <form
-                        className="admin-bracelet-order-form"
-                        onSubmit={(event) => submitOrderUpdate(event, order)}
-                      >
-                        <label htmlFor={`bracelet-status-${order._id}`}>Request status</label>
-                        <select
-                          id={`bracelet-status-${order._id}`}
-                          value={order.status}
-                          onChange={(event) => updateOrder(order._id, "status", event.target.value)}
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="approved">Approved</option>
-                          <option value="rejected">Rejected</option>
-                        </select>
-                        <label htmlFor={`bracelet-response-${order._id}`}>Reply to customer (optional)</label>
-                        <textarea
-                          id={`bracelet-response-${order._id}`}
-                          maxLength={1000}
-                          rows={2}
-                          value={order.adminResponse || ""}
-                          onChange={(event) => updateOrder(order._id, "adminResponse", event.target.value)}
-                        />
-                        <button
-                          className="button button-primary"
-                          type="submit"
-                          disabled={savingOrderId === order._id}
-                        >
-                          {savingOrderId === order._id ? "Saving…" : "Save request"}
-                        </button>
-                      </form>
-                    </div>
-                  </details>
-                ))}
+              <div className="admin-table-wrap admin-bracelet-charm-table-wrap">
+                <table className="admin-table admin-bracelet-charm-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Charm</th>
+                      <th scope="col">Description</th>
+                      <th scope="col">Visibility</th>
+                      <th scope="col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {charms.map((charm) => (
+                      <tr key={charm._id}>
+                        <td>
+                          <div className="admin-bracelet-charm-table-name">
+                            <img src={charm.image} alt="" />
+                            <strong>{charm.name}</strong>
+                          </div>
+                        </td>
+                        <td className="admin-bracelet-charm-description">
+                          {charm.description || "—"}
+                        </td>
+                        <td>
+                          <div className="admin-bracelet-charm-visibility">
+                            <select
+                              className="admin-bracelet-charm-visibility-select"
+                              value={charm.isActive ? "visible" : "hidden"}
+                              aria-label={`Visibility for ${charm.name}`}
+                              disabled={Boolean(updatingCharmId)}
+                              onChange={(event) =>
+                                updateCharmVisibility(
+                                  charm,
+                                  event.target.value === "visible",
+                                )
+                              }
+                            >
+                              <option value="visible">Visible</option>
+                              <option value="hidden">Hidden</option>
+                            </select>
+                            {updatingCharmId === charm._id && (
+                              <span
+                                className="admin-bracelet-charm-saving"
+                                role="status"
+                              >
+                                Saving…
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="admin-row-actions">
+                            <button
+                              className="admin-text-button"
+                              type="button"
+                              onClick={() => editCharm(charm)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              className="admin-text-button admin-delete-button"
+                              type="button"
+                              onClick={() => removeCharm(charm)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </section>
-          )}
-        </>
       )}
     </main>
   );

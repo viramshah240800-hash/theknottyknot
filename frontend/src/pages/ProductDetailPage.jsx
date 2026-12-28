@@ -7,7 +7,7 @@ import formatCurrency from "../utils/formatCurrency.js";
 export default function ProductDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { addItem } = useCart();
+  const { addItem, isReady: isCartReady } = useCart();
   const [product, setProduct] = useState(null);
   const [selectedImage, setSelectedImage] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
@@ -187,6 +187,7 @@ export default function ProductDetailPage() {
             className="button button-primary"
             type="button"
             disabled={
+              !isCartReady ||
               product.availability === "out_of_stock" ||
               (product.availability !== "made_to_order" && product.stock < 1)
             }
@@ -195,7 +196,7 @@ export default function ProductDetailPage() {
               setAddedToCart(true);
             }}
           >
-            Add to bag
+            {isCartReady ? "Add to bag" : "Loading your bag…"}
           </button>
           {addedToCart && (
             <p className="product-detail-note" role="status">

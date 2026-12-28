@@ -139,7 +139,6 @@ async function seedCatalog() {
           $set: {
             ...details,
             category: categoryMap.get(categorySlug),
-            orderMode: "payment",
           },
         },
         {

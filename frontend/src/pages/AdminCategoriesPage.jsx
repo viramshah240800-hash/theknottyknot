@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   deleteAdminCategory,
@@ -18,11 +18,13 @@ function requestMessage(error, fallback) {
 }
 
 export default function AdminCategoriesPage() {
+  const categoryDialogRef = useRef(null);
   const [categories, setCategories] = useState([]);
   const [categoryForm, setCategoryForm] = useState(emptyCategory);
   const [editingCategoryId, setEditingCategoryId] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUpdatingVisibility, setIsUpdatingVisibility] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -66,6 +68,18 @@ export default function AdminCategoriesPage() {
     setEditingCategoryId("");
   }
 
+  function closeCategoryForm() {
+    resetCategoryForm();
+    setError("");
+  }
+
+  function openNewCategoryDialog() {
+    resetCategoryForm();
+    setError("");
+    setNotice("");
+    categoryDialogRef.current?.showModal();
+  }
+
   function startCategoryEdit(category) {
     setEditingCategoryId(category._id);
     setCategoryForm({
@@ -76,10 +90,7 @@ export default function AdminCategoriesPage() {
     });
     setNotice("");
     setError("");
-    document.getElementById("admin-category-form")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    categoryDialogRef.current?.showModal();
   }
 
   async function submitCategory(event) {
@@ -91,13 +102,60 @@ export default function AdminCategoriesPage() {
     try {
       await saveAdminCategory(editingCategoryId, categoryForm);
       const wasEditing = Boolean(editingCategoryId);
-      resetCategoryForm();
+      categoryDialogRef.current?.close();
       setNotice(wasEditing ? "Category updated." : "Category added.");
       await loadCategories();
     } catch (requestError) {
       setError(requestMessage(requestError, "The category could not be saved."));
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  async function updateCategoryVisibility(category, isActive) {
+    if (isActive === category.isActive) {
+      return;
+    }
+
+    const previousCategory = category;
+    setError("");
+    setNotice("");
+    setIsUpdatingVisibility(true);
+    setCategories((current) =>
+      current.map((item) =>
+        item._id === category._id ? { ...item, isActive } : item,
+      ),
+    );
+
+    try {
+      const updatedCategory = await saveAdminCategory(category._id, {
+        name: category.name,
+        slug: category.slug,
+        description: category.description || "",
+        isActive,
+      });
+      setCategories((current) =>
+        current.map((item) =>
+          item._id === updatedCategory._id ? updatedCategory : item,
+        ),
+      );
+      setNotice(
+        `${category.name} is now ${isActive ? "visible" : "hidden"} in the shop.`,
+      );
+    } catch (requestError) {
+      setCategories((current) =>
+        current.map((item) =>
+          item._id === previousCategory._id ? previousCategory : item,
+        ),
+      );
+      setError(
+        requestMessage(
+          requestError,
+          `The category could not be ${isActive ? "shown" : "hidden"}.`,
+        ),
+      );
+    } finally {
+      setIsUpdatingVisibility(false);
     }
   }
 
@@ -175,93 +233,26 @@ export default function AdminCategoriesPage() {
         </p>
       ) : (
         <div className="admin-category-layout">
-          <section className="admin-panel" id="admin-category-form">
-            <div className="admin-panel-heading">
-              <div>
-                <p className="auth-kicker">Category details</p>
-                <h2>{editingCategoryId ? "Edit category" : "Add a category"}</h2>
-              </div>
-              {editingCategoryId && (
-                <button
-                  className="admin-text-button"
-                  type="button"
-                  onClick={resetCategoryForm}
-                >
-                  Cancel edit
-                </button>
-              )}
-            </div>
-
-            <form className="admin-form" onSubmit={submitCategory}>
-              <label htmlFor="admin-category-name">Category name</label>
-              <input
-                id="admin-category-name"
-                name="name"
-                value={categoryForm.name}
-                maxLength={80}
-                required
-                onChange={updateCategoryField}
-              />
-
-              <label htmlFor="admin-category-slug">URL slug</label>
-              <input
-                id="admin-category-slug"
-                name="slug"
-                value={categoryForm.slug}
-                maxLength={80}
-                placeholder="crochet-flowers"
-                onChange={updateCategoryField}
-              />
-              <p className="auth-field-hint">
-                Used in the shop URL. Leave blank to generate it from the name.
-              </p>
-
-              <label htmlFor="admin-category-description">Description</label>
-              <textarea
-                id="admin-category-description"
-                name="description"
-                value={categoryForm.description}
-                maxLength={500}
-                rows={4}
-                onChange={updateCategoryField}
-              />
-
-              <label className="admin-checkbox-label">
-                <input
-                  name="isActive"
-                  type="checkbox"
-                  checked={categoryForm.isActive}
-                  onChange={updateCategoryField}
-                />
-                Show this category in the shop
-              </label>
-
-              <button
-                className="button button-primary admin-submit"
-                type="submit"
-                disabled={isSaving}
-              >
-                {isSaving
-                  ? "Saving…"
-                  : editingCategoryId
-                    ? "Save category"
-                    : "Add category"}
-              </button>
-            </form>
-          </section>
-
           <section
             className="admin-panel admin-category-inventory"
             aria-labelledby="admin-category-inventory-title"
           >
             <div className="admin-panel-heading">
               <div>
-                <p className="auth-kicker">Shop organisation</p>
                 <h2 id="admin-category-inventory-title">All categories</h2>
               </div>
-              <span className="admin-product-count">
-                {categories.length} total
-              </span>
+              <div className="admin-category-list-actions">
+                <span className="admin-product-count">
+                  {categories.length} total
+                </span>
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={openNewCategoryDialog}
+                >
+                  Add category
+                </button>
+              </div>
             </div>
 
             {categories.length === 0 ? (
@@ -299,11 +290,31 @@ export default function AdminCategoriesPage() {
                           {category.description || "—"}
                         </td>
                         <td>
-                          <span
-                            className={`admin-category-status${category.isActive ? " is-active" : ""}`}
-                          >
-                            {category.isActive ? "Visible" : "Hidden"}
-                          </span>
+                          <div className="admin-category-visibility">
+                            <select
+                              className="admin-category-visibility-select"
+                              value={category.isActive ? "visible" : "hidden"}
+                              aria-label={`Visibility for ${category.name}`}
+                              disabled={isUpdatingVisibility}
+                              onChange={(event) =>
+                                updateCategoryVisibility(
+                                  category,
+                                  event.target.value === "visible",
+                                )
+                              }
+                            >
+                              <option value="visible">Visible</option>
+                              <option value="hidden">Hidden</option>
+                            </select>
+                            {isUpdatingVisibility && (
+                              <span
+                                className="admin-category-saving"
+                                role="status"
+                              >
+                                Saving…
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <div className="admin-row-actions">
@@ -332,6 +343,115 @@ export default function AdminCategoriesPage() {
           </section>
         </div>
       )}
+
+      <dialog
+        className="admin-management-dialog"
+        ref={categoryDialogRef}
+        aria-labelledby="admin-category-dialog-title"
+        onClose={closeCategoryForm}
+        onClick={(event) => {
+          if (!isSaving && event.target === event.currentTarget) {
+            event.currentTarget.close();
+          }
+        }}
+        onCancel={(event) => {
+          if (isSaving) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <div className="admin-panel-heading">
+          <div>
+            <p className="auth-kicker">Category details</p>
+            <h2 id="admin-category-dialog-title">
+              {editingCategoryId ? "Edit category" : "Add a category"}
+            </h2>
+          </div>
+          <button
+            className="admin-dialog-close"
+            type="button"
+            aria-label="Close category form"
+            disabled={isSaving}
+            onClick={() => categoryDialogRef.current?.close()}
+          >
+            ×
+          </button>
+        </div>
+
+        {error && (
+          <p className="auth-error admin-message" role="alert">
+            {error}
+          </p>
+        )}
+
+        <form className="admin-form" onSubmit={submitCategory}>
+          <label htmlFor="admin-category-name">Category name</label>
+          <input
+            id="admin-category-name"
+            name="name"
+            value={categoryForm.name}
+            maxLength={80}
+            required
+            autoFocus
+            onChange={updateCategoryField}
+          />
+
+          <label htmlFor="admin-category-slug">URL slug</label>
+          <input
+            id="admin-category-slug"
+            name="slug"
+            value={categoryForm.slug}
+            maxLength={80}
+            placeholder="crochet-flowers"
+            onChange={updateCategoryField}
+          />
+          <p className="auth-field-hint">
+            Used in the shop URL. Leave blank to generate it from the name.
+          </p>
+
+          <label htmlFor="admin-category-description">Description</label>
+          <textarea
+            id="admin-category-description"
+            name="description"
+            value={categoryForm.description}
+            maxLength={500}
+            rows={4}
+            onChange={updateCategoryField}
+          />
+
+          <label className="admin-checkbox-label">
+            <input
+              name="isActive"
+              type="checkbox"
+              checked={categoryForm.isActive}
+              onChange={updateCategoryField}
+            />
+            Show this category in the shop
+          </label>
+
+          <div className="admin-dialog-actions">
+            <button
+              className="button button-outline"
+              type="button"
+              disabled={isSaving}
+              onClick={() => categoryDialogRef.current?.close()}
+            >
+              Cancel
+            </button>
+            <button
+              className="button button-primary admin-submit"
+              type="submit"
+              disabled={isSaving}
+            >
+              {isSaving
+                ? "Saving…"
+                : editingCategoryId
+                  ? "Save category"
+                  : "Add category"}
+            </button>
+          </div>
+        </form>
+      </dialog>
     </main>
   );
 }

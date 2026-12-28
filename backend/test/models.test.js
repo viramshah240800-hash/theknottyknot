@@ -70,7 +70,7 @@ test("site settings accept an unlimited carousel image list", async () => {
   assert.equal(setting.carouselImages.length, 12);
 });
 
-test("paid orders support completed status while bracelet requests start pending", async () => {
+test("paid orders support completed status while legacy checkout requests start pending", async () => {
   const order = new Order({
     user: new mongoose.Types.ObjectId(),
     items: [
@@ -106,7 +106,7 @@ test("paid orders support completed status while bracelet requests start pending
     items: [
       {
         product: new mongoose.Types.ObjectId(),
-        name: "Custom bracelet request",
+        name: "Legacy custom order",
         quantity: 1,
         unitPrice: 250,
       },
@@ -129,6 +129,78 @@ test("paid orders support completed status while bracelet requests start pending
 
   await request.validate();
   assert.equal(request.status, "pending");
+});
+
+test("cart and paid orders can store a custom bracelet without a product record", async () => {
+  const user = new mongoose.Types.ObjectId();
+  const style = new mongoose.Types.ObjectId();
+  const charm = new mongoose.Types.ObjectId();
+  const cart = new Cart({
+    user,
+    items: [
+      {
+        kind: "bracelet",
+        quantity: 1,
+        bracelet: {
+          style,
+          charms: [{ charm, x: 40, y: 55 }],
+          wristSize: "16 cm",
+          notes: "Silver clasp.",
+        },
+      },
+    ],
+  });
+  await cart.validate();
+
+  const order = new Order({
+    user,
+    items: [
+      {
+        kind: "bracelet",
+        name: "Reguler custom bracelet",
+        quantity: 1,
+        unitPrice: 100,
+        bracelet: {
+          braceletStyle: {
+            id: style,
+            name: "Reguler",
+            image: "/api/bracelets/images/assets/reguler-bracelet-base.svg",
+            basePrice: 100,
+          },
+          charms: [
+            {
+              id: charm,
+              name: "Daisy",
+              image: "/api/bracelets/images/650000000000000000000002",
+              price: 0,
+              position: 0,
+              x: 40,
+              y: 55,
+            },
+          ],
+          wristSize: "16 cm",
+          notes: "Silver clasp.",
+        },
+      },
+    ],
+    shippingAddress: {
+      fullName: "Customer",
+      phone: "1234567890",
+      street: "1 Handmade Lane",
+      city: "Pune",
+      state: "Maharashtra",
+      postalCode: "411001",
+      country: "India",
+    },
+    subtotal: 100,
+    shippingCost: 0,
+    total: 100,
+    orderType: "payment",
+    paymentStatus: "pending",
+  });
+  await order.validate();
+  assert.equal(order.items[0].kind, "bracelet");
+  assert.equal(order.items[0].bracelet.charms[0].name, "Daisy");
 });
 
 test("bracelet orders validate and preserve their submitted charm sequence", async () => {

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import BraceletChainArt from "../components/BraceletChainArt.jsx";
 import BraceletDesignPreview from "../components/BraceletDesignPreview.jsx";
-import { useAuth } from "../context/AuthContext.jsx";
+import { useCart } from "../context/CartContext.jsx";
 import formatCurrency from "../utils/formatCurrency.js";
+import { getBraceletOptions } from "../services/bracelets.js";
 import {
-  getBraceletOptions,
-  submitBraceletOrder,
-} from "../services/bracelets.js";
+  braceletChainSlots,
+  reorderBraceletCharms,
+  spreadBraceletCharms,
+} from "../utils/braceletChain.js";
 
 const fallbackPricing = {
   basePrice: 100,
@@ -16,73 +19,117 @@ const fallbackPricing = {
 };
 const charmTransferType = "application/x-knotty-knot-charm";
 const selectedTransferType = "application/x-knotty-knot-selected-charm";
-const braceletDropSlots = Array.from({ length: 12 }, (_value, index) => {
-  const angle = ((index * 360) / 12 - 90) * (Math.PI / 180);
-  return {
-    index,
-    x: 50 + 38 * Math.cos(angle),
-    y: 50 + 34 * Math.sin(angle),
-  };
-});
+const braceletDraftStorageKey = "the-knotty-knot-bracelet-draft";
+
+function readBraceletDraft() {
+  try {
+    const saved = window.sessionStorage.getItem(braceletDraftStorageKey);
+    if (!saved) return null;
+
+    const draft = JSON.parse(saved);
+    if (!draft || typeof draft !== "object" || Array.isArray(draft)) {
+      return null;
+    }
+
+    const selectedCharms = [];
+    const usedSlots = new Set();
+    const isCurrentChainLayout = [
+      "horizontal-chain-v1",
+      "oval-chain-v1",
+    ].includes(draft.layout);
+    for (const charm of Array.isArray(draft.selectedCharms)
+      ? draft.selectedCharms
+      : []) {
+      if (
+        charm &&
+        typeof charm.charmId === "string" &&
+        Number.isInteger(charm.slot) &&
+        charm.slot >= 0 &&
+        charm.slot < (isCurrentChainLayout ? braceletChainSlots.length : 12) &&
+        !usedSlots.has(charm.slot)
+      ) {
+        selectedCharms.push({
+          key: charm.charmId,
+          charmId: charm.charmId,
+          slot: charm.slot,
+        });
+        usedSlots.add(charm.slot);
+      }
+      if (selectedCharms.length >= fallbackPricing.maxCharms) break;
+    }
+
+    if (selectedCharms.length === 0) return null;
+    selectedCharms.sort((left, right) => left.slot - right.slot);
+    selectedCharms.forEach((charm, index) => {
+      charm.key = `selected-charm-${index}`;
+      if (!isCurrentChainLayout) {
+        charm.slot = index;
+      }
+    });
+
+    return {
+      selectedCharms,
+      wristSize: typeof draft.wristSize === "string" ? draft.wristSize : "",
+      notes: typeof draft.notes === "string" ? draft.notes : "",
+    };
+  } catch (error) {
+    console.error("Could not restore the saved bracelet design.", error);
+    return null;
+  }
+}
 
 function requestMessage(error, fallback) {
   return error.response?.data?.message || fallback;
 }
 
-function moveItem(items, fromIndex, toIndex) {
-  if (
-    fromIndex < 0 ||
-    toIndex < 0 ||
-    fromIndex >= items.length ||
-    toIndex >= items.length ||
-    fromIndex === toIndex
-  ) {
-    return items;
-  }
-
-  const nextItems = [...items];
-  const [item] = nextItems.splice(fromIndex, 1);
-  nextItems.splice(toIndex, 0, item);
-  return nextItems;
-}
-
 function findNearestSlot(position) {
-  return braceletDropSlots.reduce((nearest, slot) => {
+  return braceletChainSlots.reduce((nearest, slot) => {
     const distance =
       (slot.x - position.x) ** 2 + (slot.y - position.y) ** 2;
     return distance < nearest.distance ? { slot, distance } : nearest;
-  }, { slot: braceletDropSlots[0], distance: Infinity }).slot;
+  }, { slot: braceletChainSlots[0], distance: Infinity }).slot;
 }
 
 function findFirstAvailableSlot(selectedCharms) {
-  return braceletDropSlots.find(
+  return braceletChainSlots.find(
     (slot) => !selectedCharms.some((charm) => charm.slot === slot.index),
   )?.index;
 }
 
 export default function BraceletBuilderPage() {
-  const { user } = useAuth();
+  const { addBraceletItem, isReady: isCartReady } = useCart();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [restoredDraft] = useState(readBraceletDraft);
+  const successDialogRef = useRef(null);
   const [styles, setStyles] = useState([]);
   const [charms, setCharms] = useState([]);
   const [pricing, setPricing] = useState(fallbackPricing);
-  const [selectedCharms, setSelectedCharms] = useState([]);
-  const [shippingAddress, setShippingAddress] = useState(() => ({
-    fullName: user.name || "",
-    phone: user.mobile || "",
-    street: "",
-    city: "",
-    state: "",
-    postalCode: "",
-    country: "",
-  }));
-  const [wristSize, setWristSize] = useState("");
-  const [notes, setNotes] = useState("");
+  const [selectedCharms, setSelectedCharms] = useState(
+    () => restoredDraft?.selectedCharms || [],
+  );
+  const [wristSize, setWristSize] = useState(restoredDraft?.wristSize || "");
+  const [notes, setNotes] = useState(restoredDraft?.notes || "");
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const nextCharmKey = useRef(0);
+  const [successMessage, setSuccessMessage] = useState("");
+  const nextCharmKey = useRef(restoredDraft?.selectedCharms.length || 0);
+
+  useEffect(() => {
+    if (!restoredDraft) return;
+    try {
+      window.sessionStorage.removeItem(braceletDraftStorageKey);
+    } catch (error) {
+      console.error("Could not clear the restored bracelet design.", error);
+    }
+  }, [restoredDraft]);
+
+  useEffect(() => {
+    const dialog = successDialogRef.current;
+    if (successMessage && dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }, [successMessage]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -125,12 +172,13 @@ export default function BraceletBuilderPage() {
           const charm = charms.find(
             (availableCharm) => availableCharm._id === selectedCharm.charmId,
           );
-          const slot = braceletDropSlots[selectedCharm.slot];
+          const slot = braceletChainSlots[selectedCharm.slot];
           return charm && slot
             ? { ...charm, ...selectedCharm, ...slot, index }
             : null;
         })
-        .filter(Boolean),
+        .filter(Boolean)
+        .sort((left, right) => left.slot - right.slot),
     [charms, selectedCharms],
   );
 
@@ -140,7 +188,7 @@ export default function BraceletBuilderPage() {
     }
   }, [searchParams, selectedCharms.length, setSearchParams]);
 
-  const selectedCharmIds = selectedCharms.map((charm) => charm.charmId);
+  const selectedCharmIds = selectedCharmItems.map((charm) => charm.charmId);
   const extraCharmCount = Math.max(
     0,
     selectedCharms.length - pricing.includedCharms,
@@ -150,7 +198,6 @@ export default function BraceletBuilderPage() {
 
   function addCharm(charmId, requestedSlot) {
     setError("");
-    setNotice("");
 
     if (selectedCharms.length >= pricing.maxCharms) {
       setError(`Your bracelet can have up to ${pricing.maxCharms} charms.`);
@@ -178,7 +225,11 @@ export default function BraceletBuilderPage() {
       slot: slotIndex,
     };
     setSelectedCharms((current) =>
-      current.length >= pricing.maxCharms ? current : [...current, newCharm],
+      current.length >= pricing.maxCharms
+        ? current
+        : Number.isInteger(requestedSlot)
+          ? [...current, newCharm].sort((left, right) => left.slot - right.slot)
+          : spreadBraceletCharms([...current, newCharm]),
     );
   }
 
@@ -189,7 +240,6 @@ export default function BraceletBuilderPage() {
     }
 
     setError("");
-    setNotice("");
     setSearchParams(step === 1 ? {} : { step: String(step) });
   }
 
@@ -197,7 +247,6 @@ export default function BraceletBuilderPage() {
     setSelectedCharms([]);
     setSearchParams({}, { replace: true });
     setError("");
-    setNotice("");
   }
 
   function removeCharm(indexToRemove) {
@@ -208,7 +257,6 @@ export default function BraceletBuilderPage() {
       setSearchParams({}, { replace: true });
     }
     setError("");
-    setNotice("");
   }
 
   function moveCharmToSlot(charmKey, targetSlot) {
@@ -219,18 +267,19 @@ export default function BraceletBuilderPage() {
       }
 
       const target = current.find((charm) => charm.slot === targetSlot);
-      return current.map((charm) => {
-        if (charm.key === charmKey) {
-          return { ...charm, slot: targetSlot };
-        }
-        if (target && charm.key === target.key) {
-          return { ...charm, slot: source.slot };
-        }
-        return charm;
-      });
+      return current
+        .map((charm) => {
+          if (charm.key === charmKey) {
+            return { ...charm, slot: targetSlot };
+          }
+          if (target && charm.key === target.key) {
+            return { ...charm, slot: source.slot };
+          }
+          return charm;
+        })
+        .sort((left, right) => left.slot - right.slot);
     });
     setError("");
-    setNotice("");
   }
 
   function handleDropOnSlot(event, targetSlot) {
@@ -285,7 +334,6 @@ export default function BraceletBuilderPage() {
       setSearchParams({}, { replace: true });
     }
     setError("");
-    setNotice("");
   }
 
   function handleSequenceDrop(event, targetIndex) {
@@ -296,7 +344,7 @@ export default function BraceletBuilderPage() {
     if (selectedKey) {
       setSelectedCharms((current) => {
         const sourceIndex = current.findIndex((charm) => charm.key === selectedKey);
-        return moveItem(current, sourceIndex, targetIndex);
+        return reorderBraceletCharms(current, sourceIndex, targetIndex);
       });
       return;
     }
@@ -307,10 +355,9 @@ export default function BraceletBuilderPage() {
     }
   }
 
-  async function submitOrder(event) {
+  async function addToBag(event) {
     event.preventDefault();
     setError("");
-    setNotice("");
 
     if (!selectedStyle) {
       setError("The reguler bracelet base is unavailable. Please contact the shop.");
@@ -322,19 +369,29 @@ export default function BraceletBuilderPage() {
       return;
     }
 
+    if (!isCartReady) {
+      setError("Your bag is still loading. Please try again in a moment.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      const order = await submitBraceletOrder({
-        styleId: selectedStyle._id,
-        charmIds: selectedCharmIds,
-        charmPositions: selectedCharmItems.map(({ x, y }) => ({ x, y })),
-        shippingAddress,
-        wristSize,
-        notes,
+      addBraceletItem({
+        name: `${selectedStyle.name} custom bracelet`,
+        image: selectedStyle.image,
+        price: totalPrice,
+        bracelet: {
+          styleId: selectedStyle._id,
+          charmIds: selectedCharmIds,
+          charmPositions: selectedCharmItems.map(({ x, y }) => ({ x, y })),
+          charmNames: selectedCharmItems.map((charm) => charm.name),
+          wristSize,
+          notes,
+        },
       });
-      setNotice(
-        `Your bracelet request was sent. The total is ${formatCurrency(order.totalPrice)}; an admin will review it.`,
+      setSuccessMessage(
+        "Your custom bracelet is in your bag. Add crochet pieces too, then pay for everything in one checkout.",
       );
       setSelectedCharms([]);
       setSearchParams({}, { replace: true });
@@ -344,7 +401,7 @@ export default function BraceletBuilderPage() {
       setError(
         requestMessage(
           requestError,
-          "Your bracelet request could not be sent. Please try again.",
+          "Your bracelet could not be added to your bag. Please try again.",
         ),
       );
     } finally {
@@ -377,8 +434,9 @@ export default function BraceletBuilderPage() {
         <p className="eyebrow">A little keepsake, made by you</p>
         <h1>Design your charm bracelet</h1>
         <p>
-          Choose the charms you love, make the design your own, then send us a
-          request. We’ll confirm everything with you before making it.
+          Choose the charms you love, make the design your own, and add it to
+          your bag. Pay for your bracelet and crochet favourites together at
+          checkout.
         </p>
       </header>
 
@@ -386,7 +444,7 @@ export default function BraceletBuilderPage() {
         {[
           { number: 1, title: "Choose", description: "Pick your charms" },
           { number: 2, title: "Arrange", description: "Make it yours" },
-          { number: 3, title: "Request", description: "We’ll get in touch" },
+          { number: 3, title: "Add", description: "Add to your bag" },
         ].map((step) => (
           <li
             className={[
@@ -412,7 +470,6 @@ export default function BraceletBuilderPage() {
       </ol>
 
       {error && <p className="catalog-inline-message" role="alert">{error}</p>}
-      {notice && <p className="admin-notice" role="status">{notice}</p>}
 
       {!selectedStyle || charms.length === 0 ? (
         <section className="bracelet-empty">
@@ -511,25 +568,20 @@ export default function BraceletBuilderPage() {
                   <div>
                     <h2>Arrange your bracelet</h2>
                     <p>
-                      Drag charms between spots to adjust the layout. Use the
-                      arrows below to change their order.
+                      Place up to 8 charms on the marked chain spots. Use the
+                      arrows below to set their order.
                     </p>
                   </div>
                 </div>
                 <div
                   className="bracelet-preview-frame"
                   role="region"
-                  aria-label="Bracelet design preview with fixed charm drop spots"
+                  aria-label="Bracelet chain preview with eight charm spots"
                   onDragOver={(event) => event.preventDefault()}
                   onDrop={handleBraceletDrop}
                 >
-                  <img
-                    className="bracelet-preview-base"
-                    src={selectedStyle.image}
-                    alt={`${selectedStyle.name} bracelet base`}
-                    draggable="false"
-                  />
-                  {braceletDropSlots.map((slot) => {
+                  <BraceletChainArt className="bracelet-chain-art" />
+                  {braceletChainSlots.map((slot) => {
                     const charm = selectedCharmItems.find(
                       (selectedCharm) => selectedCharm.slot === slot.index,
                     );
@@ -613,7 +665,7 @@ export default function BraceletBuilderPage() {
                           disabled={index === 0}
                           onClick={() =>
                             setSelectedCharms((current) =>
-                              moveItem(current, index, index - 1),
+                              reorderBraceletCharms(current, index, index - 1),
                             )
                           }
                         >
@@ -625,7 +677,7 @@ export default function BraceletBuilderPage() {
                           disabled={index === selectedCharmItems.length - 1}
                           onClick={() =>
                             setSelectedCharms((current) =>
-                              moveItem(current, index, index + 1),
+                              reorderBraceletCharms(current, index, index + 1),
                             )
                           }
                         >
@@ -681,7 +733,7 @@ export default function BraceletBuilderPage() {
 
           <aside className="bracelet-builder-summary">
             <p className="eyebrow">{currentStep === 2 ? "Live estimate" : "Final step"}</p>
-            <h2>{currentStep === 2 ? "Your design total" : "Request summary"}</h2>
+            <h2>{currentStep === 2 ? "Your design total" : "Add to your bag"}</h2>
             <div className="bracelet-price-line">
               <span>Bracelet + first {pricing.includedCharms} charms</span>
               <strong>{formatCurrency(pricing.basePrice)}</strong>
@@ -695,8 +747,8 @@ export default function BraceletBuilderPage() {
               <strong>{formatCurrency(totalPrice)}</strong>
             </div>
             <p className="bracelet-summary-note">
-              This is a request, not a payment. We’ll review your design and
-              contact you to confirm the details.
+              Add your bracelet to the same bag as your crochet pieces and pay
+              for everything together at checkout.
             </p>
             {currentStep === 2 ? (
               <div className="bracelet-step-summary-actions">
@@ -712,127 +764,15 @@ export default function BraceletBuilderPage() {
                   type="button"
                   onClick={() => continueToStep(3)}
                 >
-                  Review request <span aria-hidden="true">→</span>
+                  Review design <span aria-hidden="true">→</span>
                 </button>
               </div>
             ) : (
-              <form className="bracelet-order-form" onSubmit={submitOrder}>
-                <fieldset className="bracelet-shipping-fields">
-                  <legend>Shipping address</legend>
-                  <p>
-                    Add where you’d like your bracelet delivered. We’ll confirm
-                    shipping with you before making the order.
-                  </p>
-                  <label htmlFor="bracelet-shipping-name">Recipient name</label>
-                  <input
-                    id="bracelet-shipping-name"
-                    autoComplete="name"
-                    maxLength={100}
-                    required
-                    value={shippingAddress.fullName}
-                    onChange={(event) =>
-                      setShippingAddress((current) => ({
-                        ...current,
-                        fullName: event.target.value,
-                      }))
-                    }
-                  />
-                  <label htmlFor="bracelet-shipping-phone">Phone number</label>
-                  <input
-                    id="bracelet-shipping-phone"
-                    type="tel"
-                    autoComplete="tel"
-                    maxLength={20}
-                    required
-                    value={shippingAddress.phone}
-                    onChange={(event) =>
-                      setShippingAddress((current) => ({
-                        ...current,
-                        phone: event.target.value,
-                      }))
-                    }
-                  />
-                  <label htmlFor="bracelet-shipping-street">Street address</label>
-                  <input
-                    id="bracelet-shipping-street"
-                    autoComplete="street-address"
-                    maxLength={200}
-                    required
-                    value={shippingAddress.street}
-                    onChange={(event) =>
-                      setShippingAddress((current) => ({
-                        ...current,
-                        street: event.target.value,
-                      }))
-                    }
-                  />
-                  <div className="bracelet-address-grid">
-                    <div>
-                      <label htmlFor="bracelet-shipping-city">City</label>
-                      <input
-                        id="bracelet-shipping-city"
-                        autoComplete="address-level2"
-                        maxLength={100}
-                        required
-                        value={shippingAddress.city}
-                        onChange={(event) =>
-                          setShippingAddress((current) => ({
-                            ...current,
-                            city: event.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="bracelet-shipping-state">State / region</label>
-                      <input
-                        id="bracelet-shipping-state"
-                        autoComplete="address-level1"
-                        maxLength={100}
-                        required
-                        value={shippingAddress.state}
-                        onChange={(event) =>
-                          setShippingAddress((current) => ({
-                            ...current,
-                            state: event.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="bracelet-shipping-postal">Postal code</label>
-                      <input
-                        id="bracelet-shipping-postal"
-                        autoComplete="postal-code"
-                        maxLength={20}
-                        required
-                        value={shippingAddress.postalCode}
-                        onChange={(event) =>
-                          setShippingAddress((current) => ({
-                            ...current,
-                            postalCode: event.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="bracelet-shipping-country">Country</label>
-                      <input
-                        id="bracelet-shipping-country"
-                        autoComplete="country-name"
-                        maxLength={100}
-                        required
-                        value={shippingAddress.country}
-                        onChange={(event) =>
-                          setShippingAddress((current) => ({
-                            ...current,
-                            country: event.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                  </div>
-                </fieldset>
+              <form className="bracelet-order-form" onSubmit={addToBag}>
+                <p className="bracelet-cart-note">
+                  Your delivery address is entered once for the complete order
+                  during checkout.
+                </p>
                 <label htmlFor="bracelet-wrist-size">Wrist size (optional)</label>
                 <input
                   id="bracelet-wrist-size"
@@ -853,15 +793,65 @@ export default function BraceletBuilderPage() {
                 <button
                   className="button button-primary bracelet-submit"
                   type="submit"
-                  disabled={isSubmitting || !selectedStyle || selectedCharms.length === 0}
+                  disabled={
+                    isSubmitting ||
+                    !isCartReady ||
+                    !selectedStyle ||
+                    selectedCharms.length === 0
+                  }
                 >
-                  {isSubmitting ? "Sending request…" : "Send my design request"}
+                  {isSubmitting ? "Adding to bag…" : "Add bracelet to bag"}
                 </button>
               </form>
             )}
           </aside>
         </div>
       )}
+
+      <dialog
+        className="bracelet-request-success-dialog"
+        ref={successDialogRef}
+        aria-labelledby="bracelet-request-success-title"
+        onClose={() => setSuccessMessage("")}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            event.currentTarget.close();
+          }
+        }}
+      >
+        <span className="bracelet-request-success-icon" aria-hidden="true">
+          ✓
+        </span>
+        <p className="eyebrow">Added to your bag</p>
+        <h2 id="bracelet-request-success-title">Ready when you are</h2>
+        <p className="bracelet-request-success-message" role="status">
+          {successMessage}
+        </p>
+        <div className="bracelet-cart-success-actions">
+          <Link
+            className="button button-primary"
+            to="/cart"
+            onClick={() => successDialogRef.current?.close()}
+          >
+            View your bag
+          </Link>
+          <Link
+            className="button button-outline"
+            to="/shop"
+            onClick={() => successDialogRef.current?.close()}
+          >
+            Add crochet pieces
+          </Link>
+          <button
+            className="button button-outline"
+            type="button"
+            autoFocus
+            onClick={() => successDialogRef.current?.close()}
+          >
+            Keep designing
+          </button>
+        </div>
+      </dialog>
     </main>
   );
 }

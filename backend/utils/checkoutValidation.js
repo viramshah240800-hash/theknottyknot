@@ -1,3 +1,5 @@
+import { validateBraceletDesignInput } from "./braceletValidation.js";
+
 const objectIdPattern = /^[a-f\d]{24}$/i;
 const controlCharacters = /[\u0000-\u001f]/;
 
@@ -25,9 +27,31 @@ export function validateCheckoutInput(input) {
 
   const items = [];
   for (const item of input.items) {
+    if (item?.kind === "bracelet") {
+      if (
+        !Number.isSafeInteger(item.quantity) ||
+        item.quantity < 1 ||
+        item.quantity > 20
+      ) {
+        return { error: "A bracelet quantity in your bag is invalid." };
+      }
+
+      const design = validateBraceletDesignInput(item.bracelet);
+      if (design.error) {
+        return design;
+      }
+      items.push({
+        kind: "bracelet",
+        quantity: item.quantity,
+        bracelet: design.data,
+      });
+      continue;
+    }
+
     if (
       !item ||
       typeof item !== "object" ||
+      (item.kind !== undefined && item.kind !== "product") ||
       !objectIdPattern.test(item.productId || "") ||
       !Number.isSafeInteger(item.quantity) ||
       item.quantity < 1 ||
@@ -50,6 +74,7 @@ export function validateCheckoutInput(input) {
     }
 
     items.push({
+      kind: "product",
       productId: item.productId.toLowerCase(),
       quantity: item.quantity,
       selectedColor: item.selectedColor?.trim() || "",

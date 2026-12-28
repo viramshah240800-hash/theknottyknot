@@ -5,7 +5,6 @@ const availabilityOptions = new Set([
   "out_of_stock",
   "made_to_order",
 ]);
-const orderModeOptions = new Set(["payment", "request"]);
 const objectIdPattern = /^[a-f\d]{24}$/i;
 
 function isRecord(value) {
@@ -44,7 +43,6 @@ export function validateProductInput(input) {
   const price = input.price;
   const discountPrice = input.discountPrice ?? null;
   const stock = input.stock;
-  const orderMode = input.orderMode ?? "payment";
 
   if (!cleanText(name, 160)) {
     return { error: "Product name is required and must be 160 characters or fewer." };
@@ -109,10 +107,6 @@ export function validateProductInput(input) {
     return { error: "Choose a valid product availability status." };
   }
 
-  if (!orderModeOptions.has(orderMode)) {
-    return { error: "Choose a valid product order mode." };
-  }
-
   return {
     data: {
       name,
@@ -125,7 +119,6 @@ export function validateProductInput(input) {
       size,
       stock,
       availability: input.availability,
-      orderMode,
     },
   };
 }

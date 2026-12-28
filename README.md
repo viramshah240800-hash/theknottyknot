@@ -119,6 +119,34 @@ delete removes only the selected array position.
 The dashboard's sales total includes orders whose payment status is `paid`;
 sales remain zero until checkout creates paid orders.
 
+Paid product orders reserve available stock in MongoDB when payment is
+confirmed. Moving an order to processing does not deduct stock a second time;
+older orders without a reservation are reserved when first moved to processing.
+Made-to-order products are excluded. Cancelling a confirmed or processing order
+restores reserved stock, and paid Razorpay orders are refunded through Razorpay
+before cancellation is finalized. Manually recorded payments must be refunded
+separately. These inventory changes use MongoDB transactions, so the deployment
+must use a replica set or another transaction-capable MongoDB configuration.
+Products with stock reserved for active orders cannot be deleted.
+
+## Test Razorpay checkout
+
+Product checkout already uses Razorpay when both API credentials are configured.
+To test it without collecting real payments:
+
+1. In your Razorpay account, switch to **Test Mode** and generate its API key
+   pair.
+2. Put the test key ID and key secret in `RAZORPAY_KEY_ID` and
+   `RAZORPAY_KEY_SECRET` in `backend/.env`, then restart the backend.
+3. Sign in to the site, add a product to your bag, and complete checkout using
+   Razorpay's test payment details.
+
+Razorpay test credentials use the test gateway and do not charge real money.
+Keep the key secret only in `backend/.env`; never put it in frontend settings or
+share it. Do not use live API credentials for testing. If Razorpay credentials
+are not configured, checkout follows the temporary manual-payment path instead
+and does not test the payment gateway.
+
 ## Custom bracelet builder
 
 Signed-in customers can open `/bracelet-builder` and drag charms onto the

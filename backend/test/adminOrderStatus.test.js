@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   advanceOrderStatus,
+  canCancelOrder,
   canAdvanceOrderStatus,
   getNextOrderStatus,
 } from "../utils/adminOrderStatus.js";
@@ -58,4 +59,42 @@ test("advancing an order persists only the requested fulfillment status", () => 
   assert.equal(advanceOrderStatus(order, "completed"), true);
   assert.equal(order.status, "completed");
   assert.equal(order.paymentStatus, "pending");
+});
+
+test("cancellation is limited to confirmed and processing orders", () => {
+  assert.equal(
+    canCancelOrder({ orderType: "payment", status: "confirmed" }),
+    true,
+  );
+  assert.equal(
+    canCancelOrder({ orderType: "payment", status: "processing" }),
+    true,
+  );
+  assert.equal(
+    canCancelOrder({ orderType: "payment", status: "shipped" }),
+    false,
+  );
+  assert.equal(
+    canCancelOrder({
+      orderType: "payment",
+      status: "processing",
+      cancellationRequestedAt: new Date(),
+    }),
+    false,
+  );
+});
+
+test("an order being cancelled cannot advance to its next status", () => {
+  assert.equal(
+    canAdvanceOrderStatus(
+      {
+        orderType: "payment",
+        paymentStatus: "paid",
+        status: "confirmed",
+        cancellationRequestedAt: new Date(),
+      },
+      "processing",
+    ),
+    false,
+  );
 });

@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 export const braceletSubmittedMessage =
   "Thanks for your bracelet request! Our team will review your design and get back to you soon.";
 
@@ -38,41 +36,4 @@ export function getBraceletNotificationHistory(order) {
   }
 
   return notifications;
-}
-
-export function recordBraceletOrderUpdate(
-  order,
-  { status, adminResponse },
-  createdAt = new Date(),
-) {
-  const previousStatus = order.status;
-  const previousResponse = order.adminResponse || "";
-  const notifications = getBraceletNotificationHistory(order);
-  let newNotification = null;
-
-  order.status = status;
-  order.adminResponse = adminResponse;
-  order.notifications = notifications;
-
-  if (status !== previousStatus) {
-    newNotification = {
-      type: status,
-      eventId: randomUUID(),
-      status,
-      message: adminResponse || statusMessage(status),
-      createdAt,
-    };
-    order.notifications.push(newNotification);
-  } else if (adminResponse !== previousResponse && adminResponse) {
-    newNotification = {
-      type: "reply",
-      eventId: randomUUID(),
-      status,
-      message: adminResponse,
-      createdAt,
-    };
-    order.notifications.push(newNotification);
-  }
-
-  return newNotification;
 }

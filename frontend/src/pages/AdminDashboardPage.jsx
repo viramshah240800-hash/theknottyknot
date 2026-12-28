@@ -30,7 +30,6 @@ const emptyProduct = {
   size: "",
   stock: "0",
   availability: "available",
-  orderMode: "payment",
 };
 
 function requestMessage(error, fallback) {
@@ -52,7 +51,6 @@ function productDetails(form) {
     size: form.size,
     stock: Number(form.stock),
     availability: form.availability,
-    orderMode: form.orderMode,
   };
 }
 
@@ -116,14 +114,25 @@ function AdminLogoSettings() {
       <div className="admin-logo-settings-content">
         <img className="admin-logo-preview" src={logoUrl} alt="Current site logo" />
         <form onSubmit={saveLogo}>
-          <label htmlFor="admin-site-logo">Choose a new logo</label>
           <input
             id="admin-site-logo"
+            className="admin-file-input"
             ref={fileInputRef}
             type="file"
             accept="image/jpeg,image/png,image/webp"
             onChange={selectFile}
           />
+          <label
+            className="button button-outline admin-file-picker"
+            htmlFor="admin-site-logo"
+          >
+            Choose a new logo
+          </label>
+          {file && (
+            <p className="admin-file-name" aria-live="polite">
+              {file.name}
+            </p>
+          )}
           <p>Use a square JPEG, PNG, or WebP image up to 5 MB.</p>
           {brandingError && <p className="auth-error" role="alert">{brandingError}</p>}
           {error && <p className="auth-error" role="alert">{error}</p>}
@@ -207,6 +216,7 @@ function AdminCarouselSettings() {
 
   function selectReplacementFile(index, event) {
     const nextFile = event.target.files?.[0] || null;
+    event.target.value = "";
     setReplacementError("");
     setReplacementNotice("");
 
@@ -284,6 +294,7 @@ function AdminCarouselSettings() {
 
   function selectAddFile(event) {
     const nextFile = event.target.files?.[0] || null;
+    event.target.value = "";
     setReplacementError("");
     setReplacementNotice("");
 
@@ -332,15 +343,25 @@ function AdminCarouselSettings() {
                 src={imageUrl}
                 alt={`Current homepage carousel image ${index + 1}`}
               />
-              <label htmlFor={`admin-carousel-replace-${index}`}>
-                Replace image {index + 1}
-              </label>
               <input
                 id={`admin-carousel-replace-${index}`}
+                className="admin-file-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 onChange={(event) => selectReplacementFile(index, event)}
               />
+              <label
+                className="button button-outline admin-file-picker"
+                htmlFor={`admin-carousel-replace-${index}`}
+                aria-label={`Choose replacement for carousel image ${index + 1}`}
+              >
+                Choose image
+              </label>
+              {replacementFiles[index] && (
+                <p className="admin-file-name" aria-live="polite">
+                  {replacementFiles[index].name}
+                </p>
+              )}
               <button
                 className="button button-outline"
                 type="button"
@@ -361,15 +382,24 @@ function AdminCarouselSettings() {
           ))}
         </div>
         <form className="admin-carousel-add-form" onSubmit={addOneImage}>
-          <label htmlFor="admin-homepage-carousel-add">
-            Add one image
-          </label>
           <input
             id="admin-homepage-carousel-add"
+            className="admin-file-input"
             type="file"
             accept="image/jpeg,image/png,image/webp"
             onChange={selectAddFile}
           />
+          <label
+            className="button button-outline admin-file-picker"
+            htmlFor="admin-homepage-carousel-add"
+          >
+            Choose image
+          </label>
+          {addFile && (
+            <p className="admin-file-name" aria-live="polite">
+              {addFile.name}
+            </p>
+          )}
           <p>Uploads and appends one JPEG, PNG, or WebP image up to 5 MB.</p>
           <button
             className="button button-primary"
@@ -380,17 +410,21 @@ function AdminCarouselSettings() {
           </button>
         </form>
         <form onSubmit={saveCarousel}>
-          <label htmlFor="admin-homepage-carousel">
-            Choose replacement images
-          </label>
           <input
             id="admin-homepage-carousel"
+            className="admin-file-input"
             ref={fileInputRef}
             type="file"
             accept="image/jpeg,image/png,image/webp"
             multiple
             onChange={selectFiles}
           />
+          <label
+            className="button button-outline admin-file-picker"
+            htmlFor="admin-homepage-carousel"
+          >
+            Choose replacement images
+          </label>
           <p>
             Select any number of JPEG, PNG, or WebP images up to 5 MB each. Saving replaces
             every current carousel image.
@@ -724,8 +758,8 @@ function AdminReportDownload() {
         <p className="auth-kicker">Sales and order details</p>
         <h2 id="admin-report-title">Download a report</h2>
         <p>
-          Includes paid sales, product orders, customer and delivery details,
-          and bracelet requests for the selected dates. CSV files open in Excel.
+          Includes paid sales, orders, customer and delivery details for the
+          selected dates. CSV files open in Excel.
         </p>
       </div>
       <form className="admin-report-form" onSubmit={downloadReport}>
@@ -765,6 +799,7 @@ function AdminReportDownload() {
 }
 
 export default function AdminDashboardPage() {
+  const productDialogRef = useRef(null);
   const [stats, setStats] = useState(null);
   const [salesRange, setSalesRange] = useState("all_time");
   const [isDownloadingSalesReport, setIsDownloadingSalesReport] =
@@ -866,6 +901,35 @@ export default function AdminDashboardPage() {
     setProductForm((current) => ({ ...current, [name]: value }));
   }
 
+  function resetProductDialogForm() {
+    setProductForm(emptyProduct);
+    setSelectedFiles([]);
+    setEditingProductId("");
+  }
+
+  function handleProductDialogClose() {
+    resetProductDialogForm();
+    setError("");
+  }
+
+  function openNewProductDialog() {
+    setProductForm({
+      ...emptyProduct,
+      category: activeCategories[0]?._id || "",
+    });
+    setSelectedFiles([]);
+    setEditingProductId("");
+    setError("");
+    setNotice("");
+    productDialogRef.current?.showModal();
+  }
+
+  function closeProductDialog() {
+    if (!isSavingProduct && !isUploadingImages) {
+      productDialogRef.current?.close();
+    }
+  }
+
   async function submitProduct(event) {
     event.preventDefault();
     setError("");
@@ -873,6 +937,7 @@ export default function AdminDashboardPage() {
     setIsSavingProduct(true);
 
     try {
+      const wasEditing = Boolean(editingProductId);
       let images = productForm.images;
 
       if (selectedFiles.length > 0) {
@@ -900,10 +965,8 @@ export default function AdminDashboardPage() {
         editingProductId,
         productDetails({ ...productForm, images }),
       );
-      setProductForm(emptyProduct);
-      setSelectedFiles([]);
-      setEditingProductId("");
-      setNotice(editingProductId ? "Product updated." : "Product added.");
+      productDialogRef.current?.close();
+      setNotice(wasEditing ? "Product updated." : "Product added.");
       await loadData();
     } catch (requestError) {
       setError(requestMessage(requestError, "The product could not be saved."));
@@ -997,15 +1060,11 @@ export default function AdminDashboardPage() {
       size: product.size || "",
       stock: String(product.stock),
       availability: product.availability,
-      orderMode: product.orderMode || "payment",
     });
     setSelectedFiles([]);
     setNotice("");
     setError("");
-    document.getElementById("admin-product-form")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    productDialogRef.current?.showModal();
   }
 
   async function removeProduct(product) {
@@ -1025,6 +1084,11 @@ export default function AdminDashboardPage() {
   }
 
   const activeCategories = categories.filter((category) => category.isActive);
+  const inventoryCountScale = Math.max(
+    stats?.outOfStockCount || 0,
+    stats?.lowStockCount || 0,
+    1,
+  );
 
   return (
     <main className="admin-page">
@@ -1038,8 +1102,8 @@ export default function AdminDashboardPage() {
               : "A quick overview of sales, orders, and your shop performance."}
           </p>
         </div>
-        <div className="admin-heading-actions">
-          {showProductManagement && (
+        {showProductManagement && (
+          <div className="admin-heading-actions">
             <button
               className="button button-primary"
               type="button"
@@ -1047,28 +1111,119 @@ export default function AdminDashboardPage() {
             >
               Back to dashboard
             </button>
-          )}
-          {!showProductManagement && (
-            <>
-              <Link className="button button-primary" to="/admin/logo">
-                Change site logo
-              </Link>
-              <Link className="button button-outline" to="/admin/carousel">
-                Manage carousel
-              </Link>
-            </>
-          )}
-          <Link className="button button-outline" to="/admin/categories">
-            Manage categories
-          </Link>
-          <Link className="button button-outline" to="/admin/orders">
-            Product orders
-          </Link>
-          <Link className="button button-outline" to="/admin/bracelets">
-            Bracelet charms &amp; requests
-          </Link>
-        </div>
+          </div>
+        )}
       </header>
+
+      {!showProductManagement && (
+        <nav
+          className="admin-dashboard-actions"
+          aria-label="Dashboard management"
+        >
+          <Link className="admin-dashboard-action" to="/admin/logo">
+            <span className="admin-dashboard-action-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+                <circle cx="9" cy="10" r="2" />
+                <path d="m5 18 5-5 3 3 2-2 4 4" />
+              </svg>
+            </span>
+            <span className="admin-dashboard-action-copy">
+              <strong>Change site logo</strong>
+              <small>Refresh your shop branding</small>
+            </span>
+            <span className="admin-dashboard-action-arrow" aria-hidden="true">→</span>
+          </Link>
+
+          <Link className="admin-dashboard-action" to="/admin/carousel">
+            <span className="admin-dashboard-action-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <circle cx="8.5" cy="10" r="1.5" />
+                <path d="m5 17 5-4 3 2 3-4 3 6" />
+              </svg>
+            </span>
+            <span className="admin-dashboard-action-copy">
+              <strong>Manage carousel</strong>
+              <small>Choose your homepage slides</small>
+            </span>
+            <span className="admin-dashboard-action-arrow" aria-hidden="true">→</span>
+          </Link>
+
+          <Link className="admin-dashboard-action" to="/admin/categories">
+            <span className="admin-dashboard-action-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="4" width="6" height="6" rx="1" />
+                <rect x="14" y="4" width="6" height="6" rx="1" />
+                <rect x="4" y="14" width="6" height="6" rx="1" />
+                <rect x="14" y="14" width="6" height="6" rx="1" />
+              </svg>
+            </span>
+            <span className="admin-dashboard-action-copy">
+              <strong>Manage categories</strong>
+              <small>Organise your shop collections</small>
+            </span>
+            <span className="admin-dashboard-action-arrow" aria-hidden="true">→</span>
+          </Link>
+
+          <button
+            className="admin-dashboard-action"
+            type="button"
+            onClick={() => setShowProductManagement(true)}
+          >
+            <span className="admin-dashboard-action-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z" />
+                <path d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12v8.5M8 5.2l8 4.5" />
+              </svg>
+            </span>
+            <span className="admin-dashboard-action-copy">
+              <strong>Manage product</strong>
+              <small>Add and update your catalog</small>
+            </span>
+            <span className="admin-dashboard-action-arrow" aria-hidden="true">→</span>
+          </button>
+
+          <Link className="admin-dashboard-action" to="/admin/orders">
+            <span className="admin-dashboard-action-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 4H5.5A1.5 1.5 0 0 0 4 5.5v14A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5v-14A1.5 1.5 0 0 0 18.5 4H16" />
+                <rect x="8" y="2.5" width="8" height="4" rx="1.5" />
+                <path d="M8 12h8M8 16h5" />
+              </svg>
+            </span>
+            <span className="admin-dashboard-action-copy">
+              <strong className="admin-dashboard-action-title">
+                Orders
+                {stats && (
+                  <span className="admin-orders-request-badge">
+                    {stats.activeOrders}
+                  </span>
+                )}
+              </strong>
+              <small>Review and fulfill customer orders</small>
+            </span>
+            <span className="admin-dashboard-action-arrow" aria-hidden="true">→</span>
+          </Link>
+
+          <Link className="admin-dashboard-action" to="/admin/bracelets">
+            <span className="admin-dashboard-action-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12c2.2-5.2 13.8-5.2 16 0-2.2 5.2-13.8 5.2-16 0Z" />
+                <circle cx="7" cy="10" r="1.5" />
+                <circle cx="12" cy="8.8" r="1.5" />
+                <circle cx="17" cy="10" r="1.5" />
+                <circle cx="12" cy="15.2" r="1.5" />
+              </svg>
+            </span>
+            <span className="admin-dashboard-action-copy">
+              <strong>Manage bracelet charms</strong>
+              <small>Update your bracelet charm catalog</small>
+            </span>
+            <span className="admin-dashboard-action-arrow" aria-hidden="true">→</span>
+          </Link>
+        </nav>
+      )}
 
       {error && <p className="auth-error admin-message" role="alert">{error}</p>}
       {notice && <p className="admin-notice" role="status">{notice}</p>}
@@ -1092,8 +1247,8 @@ export default function AdminDashboardPage() {
                 <strong>{stats.totalCustomers}</strong>
               </article>
               <article>
-                <span>Pending orders</span>
-                <strong>{stats.pendingOrders}</strong>
+                <span>Active shop orders</span>
+                <strong>{stats.activeOrders}</strong>
               </article>
               <article>
                 <span>Completed orders</span>
@@ -1111,40 +1266,164 @@ export default function AdminDashboardPage() {
           )}
 
           {stats && !showProductManagement && (
-            <div className="admin-catalog-action">
-              <button
-                className="button button-primary"
-                type="button"
-                onClick={() => setShowProductManagement(true)}
+            <section
+              className="admin-chart-card admin-inventory-alert-panel"
+              aria-labelledby="admin-inventory-alert-title"
+            >
+              <div className="admin-inventory-alert-heading">
+                <div>
+                  <p className="auth-kicker">Inventory</p>
+                  <h2 id="admin-inventory-alert-title">Stock to review</h2>
+                  <p>
+                    Out-of-stock items and products with {stats.lowStockThreshold} or fewer in stock.
+                  </p>
+                </div>
+                <span
+                  className={`admin-inventory-alert-count${stats.inventoryAlertCount ? " has-alerts" : ""}`}
+                  aria-label={`${stats.inventoryAlertCount} products need stock attention`}
+                >
+                  {stats.inventoryAlertCount}
+                </span>
+              </div>
+
+              <div
+                className="admin-inventory-breakdown"
+                role="group"
+                aria-label="Inventory stock status chart"
               >
-                Manage catalogue
-              </button>
-            </div>
+                <div className="admin-inventory-breakdown-item is-out-of-stock">
+                  <div>
+                    <span>Out of stock</span>
+                    <strong>{stats.outOfStockCount}</strong>
+                  </div>
+                  <span
+                    className="admin-inventory-breakdown-track"
+                    role="img"
+                    aria-label={`${stats.outOfStockCount} out-of-stock products`}
+                  >
+                    <span
+                      style={{
+                        width: `${(stats.outOfStockCount / inventoryCountScale) * 100}%`,
+                      }}
+                    />
+                  </span>
+                </div>
+                <div className="admin-inventory-breakdown-item is-low-stock">
+                  <div>
+                    <span>Low stock · 1–{stats.lowStockThreshold} units</span>
+                    <strong>{stats.lowStockCount}</strong>
+                  </div>
+                  <span
+                    className="admin-inventory-breakdown-track"
+                    role="img"
+                    aria-label={`${stats.lowStockCount} low-stock products`}
+                  >
+                    <span
+                      style={{
+                        width: `${(stats.lowStockCount / inventoryCountScale) * 100}%`,
+                      }}
+                    />
+                  </span>
+                </div>
+              </div>
+
+              {stats.inventoryAlerts.length > 0 ? (
+                <ul className="admin-inventory-alert-list">
+                  {stats.inventoryAlerts.map((product) => {
+                    const isOutOfStock =
+                      product.availability === "out_of_stock" || product.stock === 0;
+                    const stockDescription =
+                      product.availability === "out_of_stock" && product.stock > 0
+                        ? `${product.stock} recorded · marked out of stock`
+                        : `${product.stock} ${product.stock === 1 ? "unit" : "units"} in stock`;
+
+                    return (
+                      <li key={product._id}>
+                        <div className="admin-inventory-alert-product">
+                          <strong>{product.name}</strong>
+                          <span>{stockDescription}</span>
+                        </div>
+                        <span
+                          className={`admin-inventory-alert-status${isOutOfStock ? " is-out-of-stock" : " is-low-stock"}`}
+                        >
+                          {isOutOfStock ? "Out of stock" : "Low stock"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="admin-inventory-alert-empty">
+                  No stock alerts. Your stock-managed products are above the low-stock threshold.
+                </p>
+              )}
+
+              <div className="admin-inventory-alert-footer">
+                {stats.inventoryAlertCount > stats.inventoryAlerts.length && (
+                  <span>
+                    Showing {stats.inventoryAlerts.length} of {stats.inventoryAlertCount}
+                  </span>
+                )}
+                <button
+                  className="button button-outline"
+                  type="button"
+                  onClick={() => {
+                    setPage(1);
+                    setShowProductManagement(true);
+                  }}
+                >
+                  Manage inventory
+                </button>
+              </div>
+            </section>
           )}
 
           {showProductManagement ? (
           <>
             <section className="admin-layout admin-product-layout">
-            <div className="admin-panel" id="admin-product-form">
+            <dialog
+              className="admin-management-dialog is-product-dialog"
+              ref={productDialogRef}
+              aria-labelledby="admin-product-dialog-title"
+              onClose={handleProductDialogClose}
+              onClick={(event) => {
+                if (
+                  !isSavingProduct &&
+                  !isUploadingImages &&
+                  event.target === event.currentTarget
+                ) {
+                  productDialogRef.current?.close();
+                }
+              }}
+              onCancel={(event) => {
+                if (isSavingProduct || isUploadingImages) {
+                  event.preventDefault();
+                }
+              }}
+            >
               <div className="admin-panel-heading">
                 <div>
                   <p className="auth-kicker">Product catalogue</p>
-                  <h2>{editingProductId ? "Edit product" : "Add a product"}</h2>
+                  <h2 id="admin-product-dialog-title">
+                    {editingProductId ? "Edit product" : "Add a product"}
+                  </h2>
                 </div>
-                {editingProductId && (
-                  <button
-                    className="admin-text-button"
-                    type="button"
-                    onClick={() => {
-                      setEditingProductId("");
-                      setProductForm(emptyProduct);
-                      setSelectedFiles([]);
-                    }}
-                  >
-                    Cancel edit
-                  </button>
-                )}
+                <button
+                  className="admin-dialog-close"
+                  type="button"
+                  aria-label="Close product form"
+                  disabled={isSavingProduct || isUploadingImages}
+                  onClick={closeProductDialog}
+                >
+                  ×
+                </button>
               </div>
+
+              {error && (
+                <p className="auth-error admin-message" role="alert">
+                  {error}
+                </p>
+              )}
 
               <form className="admin-form" onSubmit={submitProduct}>
                 <label htmlFor="admin-product-name">Product name</label>
@@ -1154,6 +1433,7 @@ export default function AdminDashboardPage() {
                   value={productForm.name}
                   maxLength={160}
                   required
+                  autoFocus
                   onChange={updateProductField}
                 />
 
@@ -1350,33 +1630,32 @@ export default function AdminDashboardPage() {
                   <option value="made_to_order">Made to order</option>
                 </select>
 
-                <label htmlFor="admin-product-order-mode">Checkout behavior</label>
-                <select
-                  id="admin-product-order-mode"
-                  name="orderMode"
-                  value={productForm.orderMode}
-                  onChange={updateProductField}
-                >
-                  <option value="payment">Payment required (crochet items)</option>
-                  <option value="request">Send request to admin (bracelets)</option>
-                </select>
-
-                <button
-                  className="button button-primary admin-submit"
-                  type="submit"
-                  disabled={
-                    isSavingProduct ||
-                    isUploadingImages ||
-                    activeCategories.length === 0 ||
-                    (productForm.images.length === 0 && selectedFiles.length === 0)
-                  }
-                >
-                  {isSavingProduct
-                    ? "Saving…"
-                    : editingProductId
-                      ? "Save product"
-                      : "Add product"}
-                </button>
+                <div className="admin-dialog-actions">
+                  <button
+                    className="button button-outline"
+                    type="button"
+                    disabled={isSavingProduct || isUploadingImages}
+                    onClick={closeProductDialog}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="button button-primary admin-submit"
+                    type="submit"
+                    disabled={
+                      isSavingProduct ||
+                      isUploadingImages ||
+                      activeCategories.length === 0 ||
+                      (productForm.images.length === 0 && selectedFiles.length === 0)
+                    }
+                  >
+                    {isSavingProduct
+                      ? "Saving…"
+                      : editingProductId
+                        ? "Save product"
+                        : "Add product"}
+                  </button>
+                </div>
                 {activeCategories.length === 0 && (
                   <p className="auth-field-hint">
                     Add an active category before creating products.
@@ -1388,7 +1667,7 @@ export default function AdminDashboardPage() {
                   </p>
                 )}
               </form>
-            </div>
+            </dialog>
 
               <section className="admin-panel admin-products-panel">
             <div className="admin-panel-heading">
@@ -1396,13 +1675,24 @@ export default function AdminDashboardPage() {
                 <p className="auth-kicker">Inventory</p>
                 <h2>Products</h2>
               </div>
-              {pagination && (
-                <span className="admin-product-count">{pagination.total} total</span>
-              )}
+              <div className="admin-product-list-actions">
+                {pagination && (
+                  <span className="admin-product-count">
+                    {pagination.total} total
+                  </span>
+                )}
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={openNewProductDialog}
+                >
+                  Add product
+                </button>
+              </div>
             </div>
             {products.length === 0 ? (
               <p className="admin-empty">
-                No products yet. Add your first product above.
+                No products yet. Use Add product to create your first one.
               </p>
             ) : (
               <div className="admin-table-wrap">
@@ -1414,7 +1704,6 @@ export default function AdminDashboardPage() {
                       <th>Price</th>
                       <th>Stock</th>
                       <th>Availability</th>
-                      <th>Checkout</th>
                       <th><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
@@ -1431,7 +1720,6 @@ export default function AdminDashboardPage() {
                         <td>{formatCurrency(product.discountPrice ?? product.price)}</td>
                         <td>{product.stock}</td>
                         <td>{product.availability.replaceAll("_", " ")}</td>
-                        <td>{product.orderMode === "request" ? "Admin request" : "Payment"}</td>
                         <td>
                           <div className="admin-row-actions">
                             <button

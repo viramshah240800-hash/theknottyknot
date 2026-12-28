@@ -62,12 +62,6 @@ const productSchema = new mongoose.Schema(
       enum: ["available", "out_of_stock", "made_to_order"],
       default: "available",
     },
-    orderMode: {
-      type: String,
-      enum: ["payment", "request"],
-      default: "payment",
-      required: true,
-    },
     averageRating: {
       type: Number,
       min: 0,

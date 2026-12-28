@@ -59,3 +59,45 @@ export function validateLoginInput(input) {
 
   return null;
 }
+
+export function validateProfileInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return "Provide your profile details.";
+  }
+
+  const { name, mobile, email, currentPassword } = input;
+  if (
+    typeof name !== "string" ||
+    name.trim().length < 2 ||
+    name.trim().length > 100
+  ) {
+    return "Name must be between 2 and 100 characters.";
+  }
+
+  if (
+    typeof mobile !== "string" ||
+    mobile.trim().length > 20 ||
+    /[\u0000-\u001f]/.test(mobile)
+  ) {
+    return "Mobile number must be 20 characters or fewer.";
+  }
+
+  if (
+    email !== undefined &&
+    (typeof email !== "string" ||
+      email.trim().length > 254 ||
+      !emailPattern.test(email.trim()))
+  ) {
+    return "Enter a valid email address.";
+  }
+
+  if (
+    currentPassword !== undefined &&
+    (typeof currentPassword !== "string" ||
+      Buffer.byteLength(currentPassword, "utf8") > 72)
+  ) {
+    return "Current password is invalid.";
+  }
+
+  return null;
+}

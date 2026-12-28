@@ -1,9 +1,8 @@
+import BraceletChainArt from "./BraceletChainArt.jsx";
+import { braceletChainSlots } from "../utils/braceletChain.js";
+
 function defaultPosition(index) {
-  const angle = ((index * 360) / 8 - 90) * (Math.PI / 180);
-  return {
-    x: 50 + 34 * Math.cos(angle),
-    y: 50 + 32 * Math.sin(angle),
-  };
+  return braceletChainSlots[index] || braceletChainSlots[braceletChainSlots.length - 1];
 }
 
 export default function BraceletDesignPreview({
@@ -17,15 +16,16 @@ export default function BraceletDesignPreview({
       role="img"
       aria-label={`${braceletStyle.name} with ${charms.length} selected charms`}
     >
-      <img
-        className="bracelet-design-preview-base"
-        src={braceletStyle.image}
-        alt=""
-      />
+      <BraceletChainArt className="bracelet-design-preview-base" />
       {charms.map((charm, index) => {
         const fallback = defaultPosition(index);
-        const x = Number.isFinite(charm.x) ? charm.x : fallback.x;
-        const y = Number.isFinite(charm.y) ? charm.y : fallback.y;
+        const position = braceletChainSlots.find(
+          (slot) =>
+            Math.abs(slot.x - charm.x) < 0.01 &&
+            Math.abs(slot.y - charm.y) < 0.01,
+        );
+        const x = position ? charm.x : fallback.x;
+        const y = position ? charm.y : fallback.y;
 
         return (
           <span

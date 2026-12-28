@@ -4,6 +4,7 @@ import {
   login,
   logout,
   register,
+  updateProfile,
 } from "../controllers/authController.js";
 import authenticate from "../middleware/authMiddleware.js";
 
@@ -13,5 +14,6 @@ router.post("/register", register);
 router.post("/login", login);
 router.post("/logout", logout);
 router.get("/me", authenticate, getCurrentUser);
+router.put("/profile", authenticate, updateProfile);
 
 export default router;

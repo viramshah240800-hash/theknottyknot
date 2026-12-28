@@ -2,10 +2,34 @@ import mongoose from "mongoose";
 
 const cartItemSchema = new mongoose.Schema(
   {
+    kind: {
+      type: String,
+      enum: ["product", "bracelet"],
+      default: "product",
+    },
     product: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Product",
-      required: true,
+      required() {
+        return this.kind !== "bracelet";
+      },
+    },
+    bracelet: {
+      style: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "BraceletStyle",
+      },
+      charms: [{
+        charm: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Charm",
+          required: true,
+        },
+        x: { type: Number, min: 0, max: 100 },
+        y: { type: Number, min: 0, max: 100 },
+      }],
+      wristSize: { type: String, trim: true, maxlength: 100, default: "" },
+      notes: { type: String, trim: true, maxlength: 500, default: "" },
     },
     quantity: {
       type: Number,

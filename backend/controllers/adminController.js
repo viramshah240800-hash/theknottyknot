@@ -1,6 +1,5 @@
 import mongoose from "mongoose";
 import Category from "../models/Category.js";
-import BraceletOrder from "../models/BraceletOrder.js";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import User from "../models/User.js";
@@ -26,6 +25,9 @@ import {
   toCsvRow,
 } from "../utils/adminReport.js";
 import formatOrderReference from "../utils/orderReference.js";
+
+const LOW_STOCK_THRESHOLD = 5;
+const INVENTORY_ALERT_LIMIT = 8;
 
 function parseId(id, label, response) {
   if (!mongoose.isValidObjectId(id)) {
@@ -55,15 +57,41 @@ export const getDashboard = asyncHandler(async (request, response) => {
   const salesDateMatch = {
     createdAt: { ...(from ? { $gte: from } : {}), $lt: now },
   };
+  const inventoryAlertFilter = {
+    $or: [
+      { availability: "out_of_stock" },
+      {
+        availability: { $ne: "made_to_order" },
+        stock: { $lte: LOW_STOCK_THRESHOLD },
+      },
+    ],
+  };
+  const outOfStockFilter = {
+    $or: [
+      { availability: "out_of_stock" },
+      {
+        availability: { $ne: "made_to_order" },
+        stock: 0,
+      },
+    ],
+  };
+  const lowStockFilter = {
+    availability: { $nin: ["out_of_stock", "made_to_order"] },
+    stock: { $gt: 0, $lte: LOW_STOCK_THRESHOLD },
+  };
   const [
     totalSales,
     totalOrderValue,
     totalOrders,
     totalCustomers,
     pendingOrders,
+    activeOrders,
     completedOrders,
     totalProducts,
     totalCategories,
+    outOfStockCount,
+    lowStockCount,
+    inventoryAlerts,
     [analytics = { monthly: [], statuses: [] }],
   ] = await Promise.all([
     Order.aggregate([
@@ -100,12 +128,45 @@ export const getDashboard = asyncHandler(async (request, response) => {
       status: "pending",
     }),
     Order.countDocuments({
+      orderType: { $ne: "demo" },
+      status: { $nin: ["completed", "cancelled"] },
+    }),
+    Order.countDocuments({
       orderType: "payment",
       $or: [{ paymentStatus: "paid" }, { paymentProvider: "manual" }],
       status: { $in: ["completed", "delivered"] },
     }),
     Product.countDocuments(),
     Category.countDocuments(),
+    Product.countDocuments(outOfStockFilter),
+    Product.countDocuments(lowStockFilter),
+    Product.aggregate([
+      { $match: inventoryAlertFilter },
+      {
+        $addFields: {
+          inventoryAlertPriority: {
+            $cond: [
+              {
+                $or: [
+                  { $eq: ["$availability", "out_of_stock"] },
+                  {
+                    $and: [
+                      { $ne: ["$availability", "made_to_order"] },
+                      { $eq: ["$stock", 0] },
+                    ],
+                  },
+                ],
+              },
+              0,
+              1,
+            ],
+          },
+        },
+      },
+      { $sort: { inventoryAlertPriority: 1, stock: 1, name: 1 } },
+      { $limit: INVENTORY_ALERT_LIMIT },
+      { $project: { name: 1, stock: 1, availability: 1 } },
+    ]),
     Order.aggregate([
       { $match: { orderType: { $ne: "demo" } } },
       {
@@ -174,9 +235,15 @@ export const getDashboard = asyncHandler(async (request, response) => {
       totalOrders,
       totalCustomers,
       pendingOrders,
+      activeOrders,
       completedOrders,
       totalProducts,
       totalCategories,
+      lowStockThreshold: LOW_STOCK_THRESHOLD,
+      inventoryAlertCount: outOfStockCount + lowStockCount,
+      outOfStockCount,
+      lowStockCount,
+      inventoryAlerts,
       monthlySales: buildDashboardSalesTrend(
         analytics.monthly,
         range,
@@ -195,16 +262,10 @@ export const getAdminReport = asyncHandler(async (request, response) => {
 
   const { from, to, endExclusive } = range.data;
   const createdAt = { $gte: from, $lt: endExclusive };
-  const [loadedOrders, braceletRequests] = await Promise.all([
-    Order.find({ createdAt })
-      .populate("user", "name email mobile")
-      .sort({ createdAt: 1, _id: 1 })
-      .lean(),
-    BraceletOrder.find({ createdAt })
-      .populate("user", "name email mobile")
-      .sort({ createdAt: 1, _id: 1 })
-      .lean(),
-  ]);
+  const loadedOrders = await Order.find({ createdAt })
+    .populate("user", "name email mobile")
+    .sort({ createdAt: 1, _id: 1 })
+    .lean();
   const orders = loadedOrders.filter((order) => order.orderType !== "demo");
 
   const paidOrders = orders.filter(
@@ -234,13 +295,12 @@ export const getAdminReport = asyncHandler(async (request, response) => {
   const csvRows = [
     ["The Knotty Knot — Sales and Order Report"],
     reportPeriod,
-    ["Total sales collected (paid product orders)", (totalSalesPaise / 100).toFixed(2)],
+    ["Total sales collected (paid orders)", (totalSalesPaise / 100).toFixed(2)],
     ["Order value (paid and pending manual orders)", (totalOrderValuePaise / 100).toFixed(2)],
-    ["Product orders and checkout requests", orders.length],
-    ["Completed paid product orders", completedOrders],
-    ["Bracelet design requests", braceletRequests.length],
+    ["Orders", orders.length],
+    ["Completed paid orders", completedOrders],
     [],
-    ["PRODUCT ORDERS AND CHECKOUT REQUESTS"],
+    ["ORDERS"],
     [
       "Order reference",
       "Created at (UTC)",
@@ -276,9 +336,15 @@ export const getAdminReport = asyncHandler(async (request, response) => {
       (order.items || [])
         .map((item) => {
           const options = [
-            `Product ID: ${item.product}`,
+            item.product && `Product ID: ${item.product}`,
             item.selectedColor && `Colour: ${item.selectedColor}`,
             item.selectedSize && `Size: ${item.selectedSize}`,
+            item.bracelet?.braceletStyle &&
+              `Bracelet style: ${item.bracelet.braceletStyle.name}`,
+            item.bracelet?.charms?.length &&
+              `Charms: ${item.bracelet.charms.map((charm) => charm.name).join(", ")}`,
+            item.bracelet?.wristSize &&
+              `Wrist size: ${item.bracelet.wristSize}`,
           ].filter(Boolean);
           return [
             `${item.name} × ${item.quantity}`,
@@ -309,68 +375,6 @@ export const getAdminReport = asyncHandler(async (request, response) => {
         .join(", "),
       order.razorpayOrderId,
       order.razorpayPaymentId,
-    ]),
-    [],
-    ["BRACELET DESIGN REQUESTS"],
-    [
-      "Request ID",
-      "Created at (UTC)",
-      "Customer",
-      "Email",
-      "Mobile",
-      "Status",
-      "Bracelet style",
-      "Style image",
-      "Charms (ID, name, price, position, placement, image)",
-      "Estimated total",
-      "Wrist size",
-      "Notes",
-      "Admin response",
-      "Request history",
-      "Shipping address",
-    ],
-    ...braceletRequests.map((requestOrder) => [
-      requestOrder._id,
-      requestOrder.createdAt,
-      requestOrder.user?.name,
-      requestOrder.user?.email,
-      requestOrder.user?.mobile,
-      requestOrder.status,
-      requestOrder.braceletStyle?.name,
-      requestOrder.braceletStyle?.image,
-      (requestOrder.charms || [])
-        .map((charm) =>
-          [
-            charm.name,
-            `Charm ID: ${charm.id}`,
-            `INR ${Number(charm.price).toFixed(2)}`,
-            `Position ${charm.position + 1}`,
-            `Placement (${charm.x}%, ${charm.y}%)`,
-            charm.image,
-          ].join(" · "),
-        )
-        .join("\n"),
-      requestOrder.totalPrice,
-      requestOrder.wristSize,
-      requestOrder.notes,
-      requestOrder.adminResponse,
-      (requestOrder.notifications || [])
-        .map(
-          (notification) =>
-            `${notification.createdAt?.toISOString?.() || ""} · ${notification.type} · ${notification.status} · ${notification.message}`,
-        )
-        .join("\n"),
-      [
-        requestOrder.shippingAddress?.fullName,
-        requestOrder.shippingAddress?.phone,
-        requestOrder.shippingAddress?.street,
-        requestOrder.shippingAddress?.city,
-        requestOrder.shippingAddress?.state,
-        requestOrder.shippingAddress?.postalCode,
-        requestOrder.shippingAddress?.country,
-      ]
-        .filter(Boolean)
-        .join(", "),
     ]),
   ];
 
@@ -467,7 +471,35 @@ export const deleteProduct = asyncHandler(async (request, response) => {
     return;
   }
 
-  const product = await Product.findByIdAndDelete(request.params.id);
+  const session = await mongoose.startSession();
+  let product;
+  let hasActiveOrders = false;
+  try {
+    await session.withTransaction(async () => {
+      hasActiveOrders = Boolean(
+        await Order.exists({
+          status: { $in: ["confirmed", "processing"] },
+          "items.product": request.params.id,
+        }).session(session),
+      );
+      if (hasActiveOrders) {
+        return;
+      }
+
+      product = await Product.findByIdAndDelete(request.params.id).session(
+        session,
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  if (hasActiveOrders) {
+    return response.status(409).json({
+      message:
+        "This product is referenced by an active order. Complete or cancel the order before deleting it.",
+    });
+  }
 
   if (!product) {
     return response.status(404).json({ message: "Product not found." });

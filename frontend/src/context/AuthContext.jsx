@@ -48,6 +48,13 @@ export function AuthProvider({ children }) {
     return data.user;
   }
 
+  async function updateProfile(details) {
+    const { data } = await api.put("/auth/profile", details);
+    setUser(data.user);
+    setAuthError("");
+    return data.user;
+  }
+
   async function logout() {
     await api.post("/auth/logout");
     setUser(null);
@@ -56,7 +63,15 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, isLoading, authError, login, register, logout }}
+      value={{
+        user,
+        isLoading,
+        authError,
+        login,
+        register,
+        updateProfile,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>

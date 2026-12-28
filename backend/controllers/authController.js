@@ -8,6 +8,7 @@ import {
 import asyncHandler from "../utils/asyncHandler.js";
 import {
   validateLoginInput,
+  validateProfileInput,
   validateRegistrationInput,
 } from "../utils/authValidation.js";
 
@@ -90,6 +91,76 @@ export const login = asyncHandler(async (request, response) => {
 
 export const getCurrentUser = asyncHandler(async (request, response) => {
   response.json({ user: publicUser(request.user) });
+});
+
+export const updateProfile = asyncHandler(async (request, response) => {
+  if (request.user.role !== "customer") {
+    return response.status(403).json({
+      message: "Only customer accounts can update profile details here.",
+    });
+  }
+
+  const validationMessage = validateProfileInput(request.body);
+  if (validationMessage) {
+    return response.status(400).json({ message: validationMessage });
+  }
+
+  const user = await User.findById(request.user._id).select("+password");
+  if (!user) {
+    return response.status(404).json({ message: "Account not found." });
+  }
+
+  const nextEmail =
+    request.body.email === undefined
+      ? user.email
+      : request.body.email.trim().toLowerCase();
+  const isEmailChanging = nextEmail !== user.email;
+
+  if (isEmailChanging) {
+    if (typeof request.body.currentPassword !== "string") {
+      return response.status(400).json({
+        message: "Enter your current password to change your email address.",
+      });
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      request.body.currentPassword,
+      user.password,
+    );
+    if (!passwordMatches) {
+      return response.status(401).json({
+        message: "Your current password is incorrect.",
+      });
+    }
+
+    const existingUser = await User.findOne({
+      email: nextEmail,
+      _id: { $ne: user._id },
+    })
+      .select("_id")
+      .lean();
+    if (existingUser) {
+      return response.status(409).json({
+        message: "An account with this email already exists.",
+      });
+    }
+  }
+
+  user.name = request.body.name.trim();
+  user.mobile = request.body.mobile.trim();
+  user.email = nextEmail;
+  try {
+    await user.save();
+  } catch (error) {
+    if (error.code === 11000 && isEmailChanging) {
+      return response.status(409).json({
+        message: "An account with this email already exists.",
+      });
+    }
+    throw error;
+  }
+
+  response.json({ user: publicUser(user) });
 });
 
 export function logout(_request, response) {
